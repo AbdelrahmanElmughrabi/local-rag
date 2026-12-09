@@ -1,0 +1,9 @@
+# Copy to %LOCALAPPDATA%\LocalRAG\config.toml (Linux: ~/.local/share/localrag/config.toml)
+# or point LOCALRAG_CONFIG at it. Every key is optional; these are the defaults.
+
+# data_dir = "C:/Users/<you>/AppData/Local/LocalRAG"   # Index, Conversations
+host = "127.0.0.1"          # loopback only
+port = 8765
+ollama_url = "http://127.0.0.1:11434"
+chat_model = "llama3.2"
+embed_model = "qwen3-embedding:0.6b"

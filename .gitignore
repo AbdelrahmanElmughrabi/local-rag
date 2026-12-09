@@ -1,0 +1,22 @@
+# Personal / private — never in the core repo (decision 010)
+vault/
+config.toml
+eval/private/
+eval/results/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+web/dist/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,71 @@
+"""App configuration: defaults in code, personal overrides in a TOML file outside the repo."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+class ConfigError(Exception):
+    """The config file exists but can't be used (bad TOML, unknown key, bad value)."""
+
+
+def default_data_dir() -> Path:
+    """Where the Index, Conversations and config live. Never inside a Vault or the repo."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "LocalRAG"
+    # linux-port: XDG data dir
+    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "localrag"
+
+
+class Config(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    data_dir: Path = Field(default_factory=default_data_dir)
+    host: str = "127.0.0.1"
+    port: int = 8765
+    ollama_url: str = "http://127.0.0.1:11434"
+    chat_model: str = "llama3.2"
+    embed_model: str = "qwen3-embedding:0.6b"
+
+    @field_validator("host")
+    @classmethod
+    def _loopback_only(cls, v: str) -> str:
+        if v not in LOOPBACK_HOSTS:
+            allowed = ", ".join(sorted(LOOPBACK_HOSTS))
+            raise ValueError(f"host must be a loopback address ({allowed})")
+        return v
+
+
+def default_config_path() -> Path:
+    env = os.environ.get("LOCALRAG_CONFIG")
+    return Path(env) if env else default_data_dir() / "config.toml"
+
+
+def load_config(path: Path | None = None) -> Config:
+    """Load config from `path` (default: LOCALRAG_CONFIG or <data_dir>/config.toml).
+
+    A missing file means defaults. A broken file raises ConfigError naming the problem.
+    """
+    path = path or default_config_path()
+    if not path.exists():
+        return Config()
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{path}: invalid TOML: {e}") from e
+    try:
+        return Config(**raw)
+    except ValidationError as e:
+        problems = "; ".join(
+            f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors()
+        )
+        raise ConfigError(f"{path}: {problems}") from e

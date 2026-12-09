@@ -9,7 +9,7 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 | `app.py` | done (T1) | `create_app(config) -> FastAPI` · `GET /health` |
 | `llm/` | done (T2) | `ChatModel.stream(messages)`, `Embedder.embed(texts)`, `ollama_models(url)`; errors `LLMUnavailable`, `ModelNotFound` · adapters `ollama.py`, `fake.py` |
 | `notes.py` | done (T3) | `parse_note(text, path) -> ParsedNote(title, frontmatter, tags, links, chunks[Chunk(heading_path, text, ordinal)])`; pure, never raises; Chunk text = body only (caller adds title/heading context); `MAX_CHARS`=2400 |
-| `index.py` | T4 | `put_note / remove_note / note_hashes / search` |
+| `index.py` | done (T4) | `Index(data_dir, embedder)` · `put_note(vault, path, hash, parsed)` · `remove_note` · `note_hashes(vault)` · `search(text, scope, limit) -> [Hit]` (rank = RRF of vector + keyword; `Hit.score` = cosine 0..1) · `optimize()` after a batch · `needs_rebuild` / `reset()`; raises `IndexNeedsRebuild` |
 | `library.py` | T5 | `add_vault / remove_vault / vaults / sync` |
 | `conversations.py` | T7 | create / list / get / rename / delete / set_scope |
 | `assistant.py` | T8 | `ask(conversation_id, question, mode) -> Iterator[AnswerEvent]` |

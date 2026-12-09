@@ -5,6 +5,8 @@ description = "Local RAG over Obsidian vaults: grounded, cited answers from a lo
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
+    "lancedb>=0.42.1",
+    "pyarrow>=26.0.1",
     "pyyaml>=6.0.4",
     "uvicorn>=0.32",
 ]

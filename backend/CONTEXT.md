@@ -8,7 +8,7 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 | `config.py` | done (T1) | `load_config(path?) -> Config` · `default_data_dir()` |
 | `app.py` | done (T1) | `create_app(config) -> FastAPI` · `GET /health` |
 | `llm/` | done (T2) | `ChatModel.stream(messages)`, `Embedder.embed(texts)`, `ollama_models(url)`; errors `LLMUnavailable`, `ModelNotFound` · adapters `ollama.py`, `fake.py` |
-| `notes.py` | T3 | `parse_note(text, path) -> ParsedNote` |
+| `notes.py` | done (T3) | `parse_note(text, path) -> ParsedNote(title, frontmatter, tags, links, chunks[Chunk(heading_path, text, ordinal)])`; pure, never raises; Chunk text = body only (caller adds title/heading context); `MAX_CHARS`=2400 |
 | `index.py` | T4 | `put_note / remove_note / note_hashes / search` |
 | `library.py` | T5 | `add_vault / remove_vault / vaults / sync` |
 | `conversations.py` | T7 | create / list / get / rename / delete / set_scope |

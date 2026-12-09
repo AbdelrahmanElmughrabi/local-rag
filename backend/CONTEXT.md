@@ -7,7 +7,7 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 |---|---|---|
 | `config.py` | done (T1) | `load_config(path?) -> Config` · `default_data_dir()` |
 | `app.py` | done (T1) | `create_app(config) -> FastAPI` · `GET /health` |
-| `llm/` | T2 | `ChatModel.stream`, `Embedder.embed`, `list_models` (Ollama + Fake) |
+| `llm/` | done (T2) | `ChatModel.stream(messages)`, `Embedder.embed(texts)`, `ollama_models(url)`; errors `LLMUnavailable`, `ModelNotFound` · adapters `ollama.py`, `fake.py` |
 | `notes.py` | T3 | `parse_note(text, path) -> ParsedNote` |
 | `index.py` | T4 | `put_note / remove_note / note_hashes / search` |
 | `library.py` | T5 | `add_vault / remove_vault / vaults / sync` |
@@ -16,4 +16,4 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 
 Rules: only `app.py` wires dependencies; modules accept them. Backend binds loopback only.
 Config is read from outside the repo (`%LOCALAPPDATA%\LocalRAG\config.toml` or `LOCALRAG_CONFIG`).
-Tests: `tests/`, through each module's interface. Run: `uv run pytest`.
+Tests: `tests/`, through each module's interface. Run: `uv run pytest` (tests marked `ollama` run only when Ollama has the configured models).

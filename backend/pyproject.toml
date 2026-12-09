@@ -24,6 +24,7 @@ module-root = ""
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["ollama: needs a running Ollama with the configured models (skipped otherwise)"]
 
 [tool.ruff]
 line-length = 100

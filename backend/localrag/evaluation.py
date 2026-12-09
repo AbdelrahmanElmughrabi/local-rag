@@ -2,8 +2,9 @@
 
 Run: `uv run python -m localrag.evaluation --questions ../eval/demo/questions.yaml`
 Uses its own data dir (never your real Index), syncs the eval Vault, then reports hit@k per
-Question: all expected Notes must appear among the top-k Chunks. Unanswerable Questions
-(no expected Notes) report their best score, for tuning the "not found" threshold.
+Question: every expected entry must appear among the top-k Chunks. An entry is a Note path,
+or a list of paths meaning "any of these". Unanswerable Questions (no expected entries) report
+their best score, for tuning the "not found" threshold.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ class EvalQuestion:
     id: int
     question: str
     type: str
-    expected: list[str]  # Note paths relative to the Vault; empty = unanswerable
+    expected: list[list[str]]  # groups; each group: any of these Note paths. Empty = unanswerable
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,7 @@ class QuestionResult:
     id: int
     question: str
     type: str
-    expected: list[str]
+    expected: list[list[str]]
     found: list[str]  # distinct Note paths among the top-k Chunks, in rank order
     hit: bool | None  # None for unanswerable
     first_rank: int | None  # 1-based rank of the first expected Note
@@ -61,7 +62,10 @@ def load_questions(path: Path) -> tuple[str, Path | None, list[EvalQuestion]]:
                 id=int(q.get("id", i)),
                 question=q["question"],
                 type=str(q.get("type", "")),
-                expected=[str(e) for e in q.get("expected") or []],
+                expected=[
+                    [str(x) for x in e] if isinstance(e, list) else [str(e)]
+                    for e in q.get("expected") or []
+                ],
             )
         )
     return str(data.get("name") or path.stem), vault_path, questions
@@ -72,7 +76,11 @@ def evaluate(index: Index, questions: list[EvalQuestion], scope: set[str], k: in
     for q in questions:
         hits = index.search(q.question, scope, limit=k)
         found = list(dict.fromkeys(h.path for h in hits))
-        ranks = [found.index(e) + 1 for e in q.expected if e in found]
+        ranks = [  # best rank per satisfied group
+            min(found.index(p) + 1 for p in group if p in found)
+            for group in q.expected
+            if any(p in found for p in group)
+        ]
         results.append(
             QuestionResult(
                 id=q.id,

@@ -16,8 +16,17 @@ def test_load_demo_questions():
     assert name == "demo"
     assert vault == DEMO.parent / "vault"
     assert len(questions) == 8
-    assert questions[5].expected == ["Recipes/Tomato Soup.md", "Recipes/Sourdough.md"]
+    assert questions[5].expected == [["Recipes/Tomato Soup.md"], ["Recipes/Sourdough.md"]]
     assert questions[7].type == "unanswerable" and questions[7].expected == []
+
+
+def test_any_of_groups_in_yaml(tmp_path):
+    f = tmp_path / "q.yaml"
+    f.write_text(
+        "name: x\nquestions:\n  - {question: q, expected: [[A.md, B.md], C.md]}\n",
+        encoding="utf-8",
+    )
+    assert load_questions(f)[2][0].expected == [["A.md", "B.md"], ["C.md"]]
 
 
 def test_bad_question_file_is_a_clear_error(tmp_path):
@@ -36,19 +45,21 @@ def test_evaluate_scores_hits_ranks_and_unanswerable(tmp_path):
     }.items():
         index.put_note("v", path, "h", parse_note(text, path))
     qs = [
-        EvalQuestion(1, "roast tomatoes soup", "fact", ["Soup.md"]),
-        EvalQuestion(2, "soup and sourdough bread", "combine", ["Soup.md", "Bread.md"]),
-        EvalQuestion(3, "something absent", "fact", ["Missing.md"]),
+        EvalQuestion(1, "roast tomatoes soup", "fact", [["Soup.md"]]),
+        EvalQuestion(2, "soup and sourdough bread", "combine", [["Soup.md"], ["Bread.md"]]),
+        EvalQuestion(3, "something absent", "fact", [["Missing.md"]]),
         EvalQuestion(4, "license plate", "unanswerable", []),
+        EvalQuestion(5, "sourdough bread", "fact", [["Missing.md", "Bread.md"]]),
     ]
     res = evaluate(index, qs, {"v"}, k=2)
     assert res[0].hit and res[0].first_rank == 1
     assert res[1].hit
     assert not res[2].hit and res[2].first_rank is None
     assert res[3].hit is None and 0.0 <= res[3].top_score <= 1.0
+    assert res[4].hit and res[4].first_rank == 1  # any-of group: one alternative is enough
 
     s = summarize(res)
-    assert (s["answerable"], s["hits"]) == (3, 2)
+    assert (s["answerable"], s["hits"]) == (4, 3)
     assert s["unanswerable"] == 1
     assert 0.0 < s["mrr"] <= 1.0
 

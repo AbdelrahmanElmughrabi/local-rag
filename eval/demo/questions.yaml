@@ -1,0 +1,12 @@
+# Demo eval set for the bundled demo vault. Safe to publish.
+name: demo
+vault: vault   # relative to this file
+questions:
+  - {id: 1, type: fact, question: "How long do I roast the tomatoes for the soup?", expected: ["Recipes/Tomato Soup.md"]}
+  - {id: 2, type: fact, question: "Which sensor does the weather station use?", expected: ["Projects/Weather Station.md"]}
+  - {id: 3, type: fact, question: "How much did the Lisbon trip cost?", expected: ["Lisbon Trip.md"]}
+  - {id: 4, type: section, question: "Why was the weather station reading too warm and how was it fixed?", expected: ["Projects/Weather Station.md"]}
+  - {id: 5, type: section, question: "When is the sourdough starter ready?", expected: ["Recipes/Sourdough.md"]}
+  - {id: 6, type: combine, question: "What bread goes with the tomato soup and at what temperature is it baked?", expected: ["Recipes/Tomato Soup.md", "Recipes/Sourdough.md"]}
+  - {id: 7, type: why, question: "Why did I choose wired backhaul for the mesh node?", expected: ["Projects/Home Network.md"]}
+  - {id: 8, type: unanswerable, question: "What is my car's license plate number?", expected: []}

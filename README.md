@@ -31,3 +31,11 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 Each backend module is described in `backend/CONTEXT.md`.
+
+## Retrieval eval
+A small demo vault and question set live in `eval/demo/`:
+```
+cd backend
+uv run python -m localrag.evaluation --questions ../eval/demo/questions.yaml
+```
+Put your own question sets in `eval/private/` (ignored by git).

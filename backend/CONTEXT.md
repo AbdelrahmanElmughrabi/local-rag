@@ -11,6 +11,7 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 | `notes.py` | done (T3) | `parse_note(text, path) -> ParsedNote(title, frontmatter, tags, links, chunks[Chunk(heading_path, text, ordinal)])`; pure, never raises; Chunk text = body only (caller adds title/heading context); `MAX_CHARS`=2400 |
 | `index.py` | done (T4) | `Index(data_dir, embedder)` · `put_note(vault, path, hash, parsed)` · `remove_note` · `note_hashes(vault)` · `search(text, scope, limit) -> [Hit]` (rank = RRF of vector + keyword; `Hit.score` = cosine 0..1) · `optimize()` after a batch · `needs_rebuild` / `reset()`; raises `IndexNeedsRebuild` |
 | `library.py` | done (T5) | `Library(data_dir, index)` · `add_vault(path) -> Vault` · `remove_vault(id)` · `vaults()` · `sync(id) -> SyncReport` · `sync_all()`; errors `VaultError`, `VaultNotFound`; registry in `library.db`; skips dot-folders, Obsidian templates folder, nested vaults |
+| `evaluation.py` | done (T6) | `python -m localrag.evaluation --questions <yaml> [--fake] [-k 8]`: syncs the eval Vault into its own data dir, reports hit@k / MRR / top scores, saves JSON to `eval/results/`. Demo set in `eval/demo/`; personal sets in `eval/private/` (gitignored) |
 | `conversations.py` | T7 | create / list / get / rename / delete / set_scope |
 | `assistant.py` | T8 | `ask(conversation_id, question, mode) -> Iterator[AnswerEvent]` |
 

@@ -1,5 +1,5 @@
 # Personal / private — never in the core repo (decision 010)
-vault/
+/vault/
 config.toml
 eval/private/
 eval/results/

@@ -13,8 +13,6 @@ import os
 import sqlite3
 import time
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +20,7 @@ from pathlib import Path
 from localrag.index import Index, IndexNeedsRebuild
 from localrag.llm import LLMError
 from localrag.notes import parse_note
+from localrag.sqlite import connect
 
 ALWAYS_SKIP_DIRS = {".obsidian", ".trash", ".git"}
 
@@ -75,16 +74,8 @@ class Library:
                 " norm_path TEXT NOT NULL UNIQUE, added_at TEXT NOT NULL, last_sync TEXT)"
             )
 
-    @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
-        """A connection that commits on success, rolls back on error, and always closes."""
-        db = sqlite3.connect(self._db_path)
-        db.row_factory = sqlite3.Row
-        try:
-            with db:
-                yield db
-        finally:
-            db.close()
+    def _db(self):
+        return connect(self._db_path)
 
     # --- registry ---------------------------------------------------------------
 

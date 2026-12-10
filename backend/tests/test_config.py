@@ -8,7 +8,7 @@ from localrag.config import Config, ConfigError, default_data_dir, load_config
 def test_missing_file_gives_defaults(tmp_path: Path):
     cfg = load_config(tmp_path / "nope.toml")
     assert cfg.host == "127.0.0.1"
-    assert cfg.chat_model == "llama3.2"
+    assert cfg.chat_model == "qwen3:4b-instruct"
     assert cfg.embed_model == "qwen3-embedding:0.6b"
     assert cfg.data_dir == default_data_dir()
     assert (cfg.chat_context, cfg.chat_temperature) == (8192, 0.0)

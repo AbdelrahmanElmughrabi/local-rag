@@ -5,7 +5,7 @@
 host = "127.0.0.1"          # loopback only
 port = 8765
 ollama_url = "http://127.0.0.1:11434"
-chat_model = "llama3.2"
+chat_model = "qwen3:4b-instruct"
 chat_context = 8192        # tokens; Ollama's default (4096) silently cuts longer prompts
 chat_temperature = 0.0     # 0 = repeatable Answers
 embed_model = "qwen3-embedding:0.6b"

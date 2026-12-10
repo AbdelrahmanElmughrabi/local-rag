@@ -8,7 +8,7 @@ Ask questions about your Obsidian vaults and get answers grounded in your notes,
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
 - [Ollama](https://ollama.com/) with a chat model and an embedding model:
   ```
-  ollama pull llama3.2
+  ollama pull qwen3:4b-instruct
   ollama pull qwen3-embedding:0.6b
   ```
 - Windows 11 (Linux planned)

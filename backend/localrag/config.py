@@ -44,6 +44,7 @@ class Config(BaseModel):
     max_chunks_per_note: int = Field(default=3, ge=0, le=50)  # 0 = no cap
     app_window: bool = False
     find_candidates: int = Field(default=20, ge=1, le=100)  # Notes judged per "find" Question
+    auto_sync_minutes: int = Field(default=10, ge=0)  # 0 = off
 
     @field_validator("host")
     @classmethod

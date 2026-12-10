@@ -10,6 +10,12 @@
       "chat_context": 8192,
       "chat_temperature": 0.0,
       "embed_model": "fake-embed",
+      "auto_sync": {
+        "enabled": true,
+        "interval_minutes": 10,
+        "last_run": null,
+        "last_error": null
+      },
       "ollama": {
         "reachable": null,
         "models": []

@@ -54,6 +54,13 @@ export interface ConversationDetail extends Conversation {
   messages: Message[];
 }
 
+export interface AutoSyncStatus {
+  enabled: boolean;
+  interval_minutes: number;
+  last_run: string | null;
+  last_error: string | null;
+}
+
 export interface Status {
   version: string;
   index_needs_rebuild: boolean;
@@ -61,6 +68,7 @@ export interface Status {
   chat_context?: number;
   chat_temperature?: number;
   embed_model: string;
+  auto_sync?: AutoSyncStatus;
   ollama: { reachable: boolean | null; models: string[] };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citationLabel, commandIn, lastMode, obsidianUrl, splitCitations, statusProblems } from "./answer";
+import { citationLabel, commandIn, formatAutoSync, lastMode, obsidianUrl, splitCitations, statusProblems } from "./answer";
 import type { Citation, Message, Status } from "./types";
 
 const cite = (number: number): Citation => ({
@@ -86,4 +86,25 @@ describe("statusProblems", () => {
 it("commandIn finds the fix command", () => {
   expect(commandIn("Ollama doesn't have the model 'x'. Run: ollama pull x")).toBe("ollama pull x");
   expect(commandIn("Is Ollama running?")).toBeUndefined();
+});
+
+describe("formatAutoSync", () => {
+  it("formats disabled state", () => {
+    expect(formatAutoSync({ enabled: false, interval_minutes: 0, last_run: null, last_error: null })).toBe(
+      "Auto-sync off",
+    );
+  });
+
+  it("formats enabled state without a last run", () => {
+    expect(formatAutoSync({ enabled: true, interval_minutes: 10, last_run: null, last_error: null })).toBe(
+      "Auto-sync every 10 min",
+    );
+  });
+
+  it("formats enabled state with HH:MM last run", () => {
+    const d = new Date(2026, 0, 2, 9, 5, 0);
+    expect(
+      formatAutoSync({ enabled: true, interval_minutes: 15, last_run: d.toISOString(), last_error: null }),
+    ).toBe("Auto-sync every 15 min · last run 09:05");
+  });
 });

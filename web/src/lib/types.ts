@@ -27,7 +27,9 @@ export interface Conversation {
   updated_at: string;
 }
 
-export type Mode = "grounded" | "general";
+export type Mode = "grounded" | "general" | "find";
+/** Modes the composer toggle can stay in ("find" is per Question, via /find). */
+export type ToggleMode = Exclude<Mode, "find">;
 
 export interface Citation {
   number: number;

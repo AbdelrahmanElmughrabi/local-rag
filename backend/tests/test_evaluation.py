@@ -26,7 +26,8 @@ def test_load_demo_questions():
     name, vault, questions = load_questions(DEMO)
     assert name == "demo"
     assert vault == DEMO.parent / "vault"
-    assert len(questions) == 12
+    assert len(questions) == 13
+    assert questions[12].mode == "find" and questions[0].mode == "grounded"
     assert questions[5].expected == [["Recipes/Tomato Soup.md"], ["Recipes/Sourdough.md"]]
     assert questions[7].type == "unanswerable" and questions[7].expected == []
     assert questions[10].before == ["Which sensor does the weather station use?"]
@@ -85,7 +86,7 @@ def test_cli_runs_demo_end_to_end(tmp_path, capsys):
     files = list(out.glob("demo-*.json"))
     assert len(files) == 1
     data = json.loads(files[0].read_text(encoding="utf-8"))
-    assert data["summary"]["answerable"] == 11
+    assert data["summary"]["answerable"] == 12
     assert data["summary"]["hits"] >= 5  # even bag-of-words fake finds most demo answers
     assert "hit@" in capsys.readouterr().out
 
@@ -272,3 +273,35 @@ def test_retrieval_only_cli_has_no_answers(tmp_path):
     )
     data = json.loads(next(out.glob("demo-*.json")).read_text(encoding="utf-8"))
     assert "answers" not in data and data["per_note"] == 2
+
+
+def test_find_questions_are_asked_in_find_mode_and_scored(notes_index, tmp_path):
+    def reply(msgs):  # judges every Note YES: Bread is a false positive
+        return "YES, it fits."
+
+    a, convs, chat = answering(notes_index, tmp_path, reply)
+    q = EvalQuestion(1, "soup bread", "list", [["Soup.md"], ["Missing.md"]], mode="find")
+    res = evaluate_answers(a, convs, [q])
+    assert res[0].mode == "find"
+    assert set(res[0].cited) == {"Soup.md", "Bread.md"}
+    assert (res[0].precision, res[0].recall) == (0.5, 0.5)
+    assert not res[0].ok
+    assert all("YES or NO" in c[-1].content for c in chat.calls)
+    assert convs.messages(convs.list()[0].id)[-1].mode == "find"
+
+
+def test_unknown_mode_in_yaml_is_a_clear_error(tmp_path):
+    f = tmp_path / "q.yaml"
+    f.write_text("name: x\nquestions:\n  - {question: q, mode: general}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="mode"):
+        load_questions(f)
+
+
+def test_cli_prints_precision_and_recall_for_find_questions(tmp_path, capsys):
+    out = tmp_path / "results"
+    args = ["--questions", str(DEMO), "--fake", "--answers", "--threshold", "0"]
+    assert main([*args, "--data-dir", str(tmp_path / "d"), "--out", str(out)]) == 0
+    data = json.loads(next(out.glob("demo-*.json")).read_text(encoding="utf-8"))
+    find = next(r for r in data["answers"]["results"] if r["mode"] == "find")
+    assert find["recall"] is not None and find["precision"] is not None
+    assert "find: precision" in capsys.readouterr().out

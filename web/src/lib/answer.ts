@@ -1,6 +1,6 @@
 // Pure helpers for showing Answers, Citations and backend status.
 
-import type { Citation, Message, Mode, Status } from "./types";
+import type { Citation, Message, Status, ToggleMode } from "./types";
 
 export type Segment = { kind: "text"; text: string } | { kind: "cite"; number: number; citation?: Citation };
 
@@ -38,11 +38,12 @@ export function citationLabel(c: Citation): string {
   return [c.title, ...sections].join(" › ");
 }
 
-/** Mode to start a Conversation in: the mode of its last Answer, else grounded. */
-export function lastMode(messages: Message[]): Mode {
+/** Mode to start a Conversation in: the mode of its last Answer, else grounded.
+ *  A "find" Answer counts as grounded (find is chosen per Question with /find). */
+export function lastMode(messages: Message[]): ToggleMode {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role === "assistant" && m.mode) return m.mode;
+    if (m.role === "assistant" && m.mode) return m.mode === "find" ? "grounded" : m.mode;
   }
   return "grounded";
 }

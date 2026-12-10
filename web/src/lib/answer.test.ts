@@ -54,6 +54,7 @@ it("lastMode uses the last Answer's mode", () => {
   });
   expect(lastMode([])).toBe("grounded");
   expect(lastMode([m("assistant", "general"), m("user", null)])).toBe("general");
+  expect(lastMode([m("assistant", "general"), m("assistant", "find")])).toBe("grounded");
 });
 
 describe("statusProblems", () => {

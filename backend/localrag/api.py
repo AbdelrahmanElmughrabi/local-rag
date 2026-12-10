@@ -36,7 +36,7 @@ class EditConversation(BaseModel):
 
 class Ask(BaseModel):
     question: NonEmpty
-    mode: Literal["grounded", "general"] = "grounded"
+    mode: Literal["grounded", "general", "find"] = "grounded"
 
 
 class SetChatModel(BaseModel):

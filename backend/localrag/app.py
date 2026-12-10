@@ -95,6 +95,7 @@ def create_app(
         threshold=config.not_found_threshold,
         k=config.top_k,
         per_note=config.max_chunks_per_note or None,
+        find_candidates=config.find_candidates,
     )
 
     def available_chat_models() -> list[str]:

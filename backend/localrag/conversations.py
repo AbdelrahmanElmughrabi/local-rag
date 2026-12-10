@@ -18,7 +18,7 @@ from localrag.sqlite import connect
 
 DEFAULT_TITLE = "New conversation"
 Role = Literal["user", "assistant"]
-Mode = Literal["grounded", "general"]
+Mode = Literal["grounded", "general", "find"]
 
 
 class ConversationNotFound(Exception):

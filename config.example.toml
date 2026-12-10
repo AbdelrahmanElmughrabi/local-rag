@@ -17,3 +17,6 @@ not_found_threshold = 0.45
 top_k = 8                  # sources given to the model per question
 max_chunks_per_note = 3    # one Note can fill at most this many of the top_k slots (0 = no cap)
 app_window = false         # open --app in a borderless Chromium/Edge window (separate profile)
+# "Find notes" mode (/find): this many best-matching Notes are each judged YES/NO by the chat
+# model, one short call per Note run one by one: more candidates find more but take longer.
+find_candidates = 20

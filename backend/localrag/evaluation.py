@@ -8,6 +8,8 @@ Uses its own data dir (never your real Index or Conversations), syncs the eval V
 - answers (`--answers`): asks each Question through `Assistant` in a fresh Conversation (after
   its optional `before` turns, to test follow-ups) and checks the Answer cites every expected
   entry; unanswerable Questions must come back not found. Records text and latency.
+  A Question may set `mode: find` (default grounded) to be asked in "find notes" mode; list
+  Questions are also scored by precision and recall of the cited Notes.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from localrag.llm.fake import FakeChat, FakeEmbedder
 from localrag.llm.ollama import OllamaChat, OllamaEmbedder
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+MODES = ("grounded", "find")
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,7 @@ class EvalQuestion:
     before: list[str] = field(default_factory=list)  # earlier turns of the same Conversation
     # key facts the Answer must state; each group: any of these phrases (case-insensitive)
     facts: list[list[str]] = field(default_factory=list)
+    mode: str = "grounded"  # how --answers asks it: grounded | find
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,9 @@ class AnswerResult:
     ok: bool  # answerable: every expected entry cited; unanswerable: not found
     facts_ok: bool | None = None  # every fact group stated (None: no facts given)
     error: str | None = None
+    mode: str = "grounded"
+    precision: float | None = None  # cited Notes that are expected (None: unanswerable)
+    recall: float | None = None  # expected entries that were cited (None: unanswerable)
 
 
 def _groups(entries) -> list[list[str]]:
@@ -90,6 +97,9 @@ def load_questions(path: Path) -> tuple[str, Path | None, list[EvalQuestion]]:
     for i, q in enumerate(data.get("questions") or [], start=1):
         if not isinstance(q, dict) or not isinstance(q.get("question"), str):
             raise ValueError(f"{path}: entry {i} needs a 'question' text")
+        mode = str(q.get("mode", "grounded"))
+        if mode not in MODES:
+            raise ValueError(f"{path}: entry {i}: mode must be one of {', '.join(MODES)}")
         questions.append(
             EvalQuestion(
                 id=int(q.get("id", i)),
@@ -98,6 +108,7 @@ def load_questions(path: Path) -> tuple[str, Path | None, list[EvalQuestion]]:
                 expected=_groups(q.get("expected")),
                 before=[str(t) for t in q.get("before") or []],
                 facts=_groups(q.get("facts")),
+                mode=mode,
             )
         )
     return str(data.get("name") or path.stem), vault_path, questions
@@ -164,7 +175,7 @@ def evaluate_answers(
         for turn in q.before:
             error = error or _ask(assistant, cid, turn)[3]
         start = time.perf_counter()
-        answer, cited, not_found, ask_error = _ask(assistant, cid, q.question)
+        answer, cited, not_found, ask_error = _ask(assistant, cid, q.question, q.mode)
         seconds = round(time.perf_counter() - start, 2)
         error = error or ask_error
         if error:
@@ -179,6 +190,7 @@ def evaluate_answers(
             if q.facts and q.expected
             else None
         )
+        precision, recall = _precision_recall(q.expected, cited) if q.expected else (None, None)
         results.append(
             AnswerResult(
                 id=q.id,
@@ -192,17 +204,29 @@ def evaluate_answers(
                 ok=ok,
                 facts_ok=facts_ok,
                 error=error,
+                mode=q.mode,
+                precision=precision,
+                recall=recall,
             )
         )
     return results
 
 
-def _ask(assistant: Assistant, cid: str, question: str):
+def _precision_recall(expected: list[list[str]], cited: list[str]) -> tuple[float, float]:
+    """Precision: share of cited Notes that are expected (nothing cited = 0). Recall: share of
+    expected entries (any-of groups) that were cited."""
+    wanted = {p for g in expected for p in g}
+    precision = sum(p in wanted for p in cited) / len(cited) if cited else 0.0
+    recall = sum(any(p in cited for p in g) for g in expected) / len(expected)
+    return round(precision, 3), round(recall, 3)
+
+
+def _ask(assistant: Assistant, cid: str, question: str, mode: str = "grounded"):
     parts: list[str] = []
     cited: list[str] = []
     not_found = False
     error = None
-    for event in assistant.ask(cid, question):
+    for event in assistant.ask(cid, question, mode):
         if isinstance(event, Token):
             parts.append(event.text)
         elif isinstance(event, Citations):
@@ -255,6 +279,10 @@ def _fake_reply(messages) -> str:
     text = messages[-1].content
     if "standalone question" in messages[0].content.lower():
         return text.rsplit("Follow-up:", 1)[-1].strip()
+    if "YES or NO" in text:  # find mode: one Note per call
+        question, _, note = text.partition("\n\nNote:")
+        words = set(re.findall(r"\w{4,}", question.lower())) - {"question"}
+        return "YES, it shares words." if words & set(re.findall(r"\w+", note.lower())) else "NO"
     sources, _, question = text.partition("---\nQuestion:")
     words = set(re.findall(r"\w{4,}", question.split("\n")[0].lower()))
     shared = words & set(re.findall(r"\w+", sources.lower()))
@@ -370,6 +398,7 @@ def main(argv: list[str] | None = None) -> int:
                 threshold=threshold,
                 k=k,
                 per_note=per_note,
+                find_candidates=config.find_candidates,
             )
             answers = evaluate_answers(assistant, conversations, questions)
             answer_summary = summarize_answers(answers)
@@ -380,6 +409,8 @@ def main(argv: list[str] | None = None) -> int:
             mark += {True: "+f", False: "-f", None: "  "}[a.facts_ok]
             shown = a.error or ("NOT FOUND" if a.not_found else a.answer.replace("\n", " "))
             print(f" {mark} #{a.id:<3} {a.seconds:5.1f}s  {shown[:90]}")
+            if a.precision is not None and (a.mode == "find" or a.type == "list"):
+                print(f"            {a.mode}: precision {a.precision:.2f}  recall {a.recall:.2f}")
         print(
             f"\ncited expected: {answer_summary['cited_expected']}/{answer_summary['answerable']}"
             f"   facts stated: {answer_summary['facts_stated']}/{answer_summary['with_facts']}"

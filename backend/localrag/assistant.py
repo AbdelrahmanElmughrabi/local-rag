@@ -3,6 +3,8 @@
 Grounded mode (default): rewrite follow-ups into a standalone Question, search the
 Conversation's Scope, drop weak matches, answer only from the numbered sources and cite them.
 Nothing relevant -> NotFound (never a guess). General mode: model-only, labelled as such.
+Find mode (list-style Questions): one best Chunk per candidate Note, a YES/NO judgement per Note,
+and the matching Notes listed one per line with Citations.
 Every Question and Answer is saved in Conversations.
 """
 
@@ -20,7 +22,7 @@ from localrag.conversations import Message as SavedMessage
 from localrag.index import Hit, Index, IndexNeedsRebuild
 from localrag.llm import ChatModel, LLMError, Message, ModelNotFound
 
-Mode = Literal["grounded", "general"]
+Mode = Literal["grounded", "general", "find"]
 NOT_FOUND_MARK = "NOT_FOUND"
 TITLE_MAX = 60
 
@@ -39,6 +41,11 @@ and nothing else."""
 REWRITE_SYSTEM = """Rewrite the user's latest follow-up into a standalone question that can be
 understood without the conversation. Keep names and specifics. Reply with the standalone question
 only. If it is already standalone, repeat it unchanged."""
+
+FIND_SYSTEM = "You check whether one of the user's notes matches their question."
+
+FIND_INSTRUCTIONS = """Does this note match the question? Reply YES or NO, then at most one short
+reason."""
 
 GENERAL_SYSTEM = """You are a helpful assistant. You are answering from general knowledge, not from
 the user's notes. Be concise."""
@@ -83,6 +90,7 @@ class Error:
 
 
 AnswerEvent = Token | Citations | NotFound | Done | Error
+NO_VAULTS = Error("no_vaults", "No vaults to search. Add a vault or change this chat's vaults.")
 
 
 class Assistant:
@@ -96,6 +104,7 @@ class Assistant:
         threshold: float = 0.5,
         k: int = 8,
         per_note: int | None = None,
+        find_candidates: int = 20,
         history_messages: int = 6,
     ):
         self._index = index
@@ -105,6 +114,7 @@ class Assistant:
         self.threshold = threshold
         self.k = k
         self.per_note = per_note
+        self.find_candidates = find_candidates
         self.history_messages = history_messages
 
     def ask(
@@ -135,6 +145,8 @@ class Assistant:
         try:
             if mode == "general":
                 yield from self._general(save, question, history)
+            elif mode == "find":
+                yield from self._find(save, scope, question, history)
             else:
                 yield from self._grounded(save, scope, question, history)
         except ModelNotFound as e:
@@ -157,13 +169,14 @@ class Assistant:
                 yield Token(piece)
         yield Done(save("".join(parts), mode="general"))
 
-    def _grounded(self, save, scope, question, history) -> Iterator[AnswerEvent]:
+    def _search_scope(self, scope) -> set[str]:
         registered = self._all_vaults()
-        search_scope = registered if scope is None else set(scope) & registered
+        return registered if scope is None else set(scope) & registered
+
+    def _grounded(self, save, scope, question, history) -> Iterator[AnswerEvent]:
+        search_scope = self._search_scope(scope)
         if not search_scope:
-            yield Error(
-                "no_vaults", "No vaults to search. Add a vault or change this chat's vaults."
-            )
+            yield NO_VAULTS
             return
 
         standalone = self._standalone(question, history)
@@ -193,9 +206,54 @@ class Assistant:
         yield Citations(citations)
         yield Done(save(answer, mode="grounded", citations=[asdict(c) for c in citations]))
 
-    def _not_found(self, save) -> Iterator[AnswerEvent]:
+    def _find(self, save, scope, question, history) -> Iterator[AnswerEvent]:
+        search_scope = self._search_scope(scope)
+        if not search_scope:
+            yield NO_VAULTS
+            return
+
+        standalone = self._standalone(question, history)
+        # Search twice as wide: with per_note=1 the best Chunk of each Note comes first, and
+        # extra slots are refilled with second Chunks of the same Notes (dropped below).
+        hits = self._index.search(standalone, search_scope, 2 * self.find_candidates, 1)
+        if not hits or max(h.score for h in hits) < self.threshold:
+            yield from self._not_found(save, "find")
+            return
+        best: dict[tuple[str, str], Hit] = {}
+        for h in hits:  # rank order: the first Chunk seen is the Note's best
+            best.setdefault((h.vault_id, h.path), h)
+        candidates = list(best.values())
+
+        matches: list[Hit] = []
+        parts: list[str] = []
+        for hit in candidates[: self.find_candidates]:  # one by one: a single local GPU
+            messages = [
+                Message("system", FIND_SYSTEM),
+                Message("user", _judge_prompt(hit, standalone)),
+            ]
+            with _closing_stream(self._chat.stream(messages)) as stream:
+                match, reason = _verdict("".join(stream))
+            if not match:
+                continue
+            matches.append(hit)
+            line = f"- {hit.title}{f' — {reason}' if reason else ''} [{len(matches)}]\n"
+            parts.append(line)
+            yield Token(line)  # each match shows up as soon as it's judged
+
+        if not matches:
+            yield from self._not_found(save, "find")
+            return
+        citations = [
+            Citation(n, h.vault_id, h.path, h.title, h.heading_path)
+            for n, h in enumerate(matches, start=1)
+        ]
+        yield Citations(citations)
+        answer = "".join(parts).rstrip()
+        yield Done(save(answer, mode="find", citations=[asdict(c) for c in citations]))
+
+    def _not_found(self, save, mode: Mode = "grounded") -> Iterator[AnswerEvent]:
         yield NotFound()
-        yield Done(save("", mode="grounded", not_found=True))
+        yield Done(save("", mode=mode, not_found=True))
 
     def _standalone(self, question: str, history: list[SavedMessage]) -> str:
         if not history:
@@ -309,6 +367,25 @@ def _sources_prompt(hits: list[Hit], question: str) -> str:
         f"Here are excerpts from my notes:\n\n{sources}\n\n---\n"
         f"Question: {question}\n\n{GROUNDED_INSTRUCTIONS}"
     )
+
+
+REASON_MAX = 120
+
+
+def _judge_prompt(hit: Hit, question: str) -> str:
+    return f"Question: {question}\n\nNote: {hit.title}\n{hit.text}\n\n---\n{FIND_INSTRUCTIONS}"
+
+
+def _verdict(reply: str) -> tuple[bool, str]:
+    """(matches, short reason) from a 'YES/NO + reason' reply; anything but YES counts as NO."""
+    text = " ".join(reply.split())
+    word = re.match(r"\W*(\w+)", text)
+    if not word or word.group(1).upper() != "YES":
+        return False, ""
+    reason = text[word.end() :].lstrip(" .,:;!*-–—").strip()
+    if len(reason) > REASON_MAX:
+        reason = reason[: REASON_MAX - 1].rstrip() + "…"
+    return True, reason
 
 
 CITATION_MARK = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [2] or [2, 6] (same as the web UI)

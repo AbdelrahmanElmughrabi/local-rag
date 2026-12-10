@@ -25,6 +25,7 @@ export function Answer({ text, mode, citations, notFound, vaultById, streaming, 
   return (
     <div className={"msg assistant" + (mode === "general" ? " general" : "")}>
       {mode === "general" && <div className="label">General — not from your notes</div>}
+      {mode === "find" && <div className="label find">Find notes</div>}
       {notFound ? (
         <p className="not-found">I couldn't find this in your notes.</p>
       ) : (

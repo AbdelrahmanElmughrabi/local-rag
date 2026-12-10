@@ -153,6 +153,20 @@ def test_ask_not_found_and_general_mode(synced, tmp_path):
     assert [n for n, _ in events] == ["token", "done"]
 
 
+def test_ask_find_mode_lists_notes(synced):
+    client, _ = synced
+    client.chat._replies = ["YES, sun for tomatoes."]
+    cid = client.post("/api/conversations", json={}).json()["id"]
+    r = client.post(
+        f"/api/conversations/{cid}/ask", json={"question": "Which notes cover sun?", "mode": "find"}
+    )
+    events = sse(r.text)
+    assert r.status_code == 200 and events[-2][0] == "citations" and events[-1][0] == "done"
+    assert "".join(d["text"] for n, d in events if n == "token").startswith("- ")
+    full = client.get(f"/api/conversations/{cid}").json()
+    assert full["messages"][1]["mode"] == "find"
+
+
 def test_ask_validates_input(client):
     cid = client.post("/api/conversations", json={}).json()["id"]
     assert client.post(f"/api/conversations/{cid}/ask", json={"question": "  "}).status_code == 422

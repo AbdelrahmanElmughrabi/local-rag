@@ -6,10 +6,11 @@ Main view: React + TypeScript + Vite. Talks only to the backend API at `/api/...
 |---|---|
 | `src/lib/sse.ts` | `SseParser.push(chunk) -> RawEvent[]`: incremental text/event-stream parser (chunks may split anywhere, CRLF ok) |
 | `src/lib/api.ts` | `createApi(fetch?)` / `api`: one function per route (including `models()`, `setChatModel(name)`); writes send JSON; errors → `ApiError(kind, message, status)` (`network` when the backend is down); `ask(id, question, mode, onEvent, signal)` streams `AskEvent`s and adds an `error` if the stream ends without `done` |
-| `src/lib/answer.ts` | pure helpers: `splitCitations` ([n] markers → segments), `obsidianUrl` (`obsidian://open?path=`), `citationLabel`, `lastMode`, `statusProblems` (banner items from `/api/status`), `commandIn` |
-| `src/lib/types.ts` | API shapes |
+| `src/lib/answer.ts` | pure helpers: `splitCitations` ([n] markers → segments), `obsidianUrl` (`obsidian://open?path=`), `citationLabel`, `lastMode`, `statusProblems` (banner items from `/api/status`), `commandIn`; `lastMode` never returns "find" |
+| `src/lib/slash.ts` | `parseSlash(input, toggleMode)` → `{mode, question}` (`/find` find, `/notes` grounded, `/general` general; overrides the toggle for that one Question) · `slashHints(input)` (commands to suggest while typing `/…`) |
+| `src/lib/types.ts` | API shapes; `Mode` grounded / general / find, `ToggleMode` (no find) |
 | `src/App.tsx` | state: view (chat / vaults), conversations, vaults, models (chat model switching), status (polled every 15 s) |
-| `src/components/` | `Sidebar` (conversations, vaults, chat-model picker), `ChatView` (streaming, Stop, mode toggle), `Answer` (citations, sources, not-found, general label, errors), `ScopePicker`, `VaultsView` (add/sync/remove + sync report), `StatusBanner`, `ErrorNote` |
+| `src/components/` | `Sidebar` (conversations, vaults, chat-model picker), `ChatView` (streaming, Stop, mode toggle, slash commands + hint list), `Answer` (citations, sources, not-found, general / "Find notes" labels, errors), `ScopePicker`, `VaultsView` (add/sync/remove + sync report), `StatusBanner`, `ErrorNote` |
 
 Rules: no logic the backend already has; UI logic worth testing lives in `src/lib` (pure) with `*.test.ts` beside it.
 Contracts: `../contracts/` (`routes.json`, `ask-stream.json`) is the shared HTTP/SSE source of truth checked by `src/lib/contracts.test.ts` and `backend/tests/test_contracts.py`.

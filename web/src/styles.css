@@ -172,6 +172,7 @@ code {
 .msg.assistant { padding: 2px 0; }
 .msg.general { border-left: 3px solid var(--general); padding-left: 12px; }
 .label { color: var(--general); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.label.find { color: var(--accent); }
 .not-found { margin: 0; font-style: italic; color: var(--muted); }
 .cite {
   display: inline-block;
@@ -212,6 +213,7 @@ code {
 
 /* composer */
 .composer {
+  position: relative;
   display: flex;
   gap: 8px;
   align-items: flex-end;
@@ -222,6 +224,9 @@ code {
   margin: 0 auto;
 }
 .composer textarea { flex: 1; resize: none; }
+.slash-hints { position: absolute; bottom: calc(100% - 4px); left: 20px; z-index: 10; margin: 0; padding: 4px; list-style: none; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); font-size: 13px; }
+.slash-hints button { border: none; background: none; padding: 3px 8px; width: 100%; text-align: left; }
+.slash-hints button:hover { background: var(--bg-soft); }
 .mode-toggle { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex-shrink: 0; }
 .mode-toggle button { border: none; border-radius: 0; font-size: 13px; padding: 6px 10px; background: var(--bg); }
 .mode-toggle button.on { background: var(--accent); color: var(--accent-fg); }

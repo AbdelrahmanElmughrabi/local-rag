@@ -17,3 +17,5 @@ questions:
   - {id: 11, type: followup, before: ["Which sensor does the weather station use?"], question: "Why did it read too warm, and what fixed it?", expected: ["Projects/Weather Station.md"], facts: [["enclosed", "case"], ["cable", "out of the case", "outside"]]}
   # correction: the user changes what they meant after an Answer
   - {id: 12, type: correction, before: ["How much did the Lisbon trip cost?"], question: "No, I meant how many days was it, and where did I stay?", expected: ["Lisbon Trip.md"], facts: [["five", "5"], "alfama"]}
+  # find mode (/find): one YES/NO judgement per candidate Note; scored by precision and recall
+  - {id: 13, type: list, mode: find, question: "List the projects where I used a Raspberry Pi.", expected: ["Projects/Weather Station.md", "Projects/Plant Watering.md", "Projects/Home Network.md"]}

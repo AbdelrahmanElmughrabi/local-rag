@@ -287,3 +287,87 @@ def test_grouped_citation_markers_are_read(world):
     events = run(a, world[1].create().id, "tomatoes basil receipts")
     numbers = [c.number for c in next(e for e in events if isinstance(e, Citations)).citations]
     assert numbers == [1, 2, 3]
+
+
+# --- find mode ----------------------------------------------------------------------------
+
+
+def judge(yes):
+    """Fake model for find mode: YES for Notes whose title is in `yes`, NO for the rest."""
+
+    def reply(msgs):
+        note = msgs[-1].content.split("Note: ", 1)[1].split("\n", 1)[0]
+        return f"YES, it mentions {note.lower()}." if note in yes else "NO. Unrelated."
+
+    return reply
+
+
+def test_find_lists_matching_notes_with_citations(world):
+    chat = FakeChat(judge({"Garden"}))
+    a = make(world, chat, threshold=0.0)
+    cid = world[1].create().id
+    events = run(a, cid, "Which notes mention tomatoes or receipts?", mode="find")
+
+    assert answer_text(events) == "- Garden — it mentions garden. [1]\n"
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert [(c.number, c.path) for c in cites] == [(1, "Garden.md")]  # Taxes judged NO
+    assert len(chat.calls) == 2  # one judgement per Note, not per Chunk
+    assert all("YES or NO" in c[-1].content for c in chat.calls)
+
+    saved = world[1].messages(cid)[-1]
+    assert saved.mode == "find" and saved.citations[0]["path"] == "Garden.md"
+    assert saved.content == "- Garden — it mentions garden. [1]"
+
+
+def test_find_with_no_matches_is_not_found(world):
+    a = make(world, FakeChat(judge(set())), threshold=0.0)
+    cid = world[1].create().id
+    events = run(a, cid, "Which notes mention tomatoes?", mode="find")
+    assert any(isinstance(e, NotFound) for e in events)
+    assert not any(isinstance(e, Citations) for e in events)
+    saved = world[1].messages(cid)[-1]
+    assert saved.not_found and saved.mode == "find"
+
+
+def test_find_below_threshold_is_not_found_without_judging(world):
+    chat = FakeChat(judge({"Garden", "Taxes"}))
+    a = make(world, chat, threshold=0.99)
+    events = run(a, world[1].create().id, "license plate?", mode="find")
+    assert any(isinstance(e, NotFound) for e in events)
+    assert chat.calls == []
+
+
+def test_find_respects_scope(world):
+    chat = FakeChat(judge({"Garden", "Taxes"}))
+    a = make(world, chat, threshold=0.0)
+    cid = world[1].create(scope={"v2"}).id
+    events = run(a, cid, "tomatoes receipts", mode="find")
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert [c.path for c in cites] == ["Taxes.md"]
+    assert len(chat.calls) == 1
+
+
+def test_find_caps_the_candidates(world):
+    index, convs, vaults = world
+    chat = FakeChat(judge({"Garden", "Taxes"}))
+    a = Assistant(index, convs, chat, lambda: set(vaults), threshold=0.0, find_candidates=1)
+    events = run(a, convs.create().id, "tomatoes basil", mode="find")
+    assert len(chat.calls) == 1
+    assert len(next(e for e in events if isinstance(e, Citations)).citations) == 1
+
+
+@pytest.mark.parametrize(
+    "reply,expected",
+    [
+        ("YES", (True, "")),
+        ("yes - uses PyTorch for training.", (True, "uses PyTorch for training.")),
+        ("**YES**: it does", (True, "it does")),
+        ("NO, it doesn't.", (False, "")),
+        ("Maybe", (False, "")),
+        ("", (False, "")),
+    ],
+)
+def test_find_verdict_parsing(reply, expected):
+    from localrag.assistant import _verdict
+
+    assert _verdict(reply) == expected

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { lastMode } from "../lib/answer";
-import type { Citation, ConversationDetail, Mode, Vault } from "../lib/types";
+import { parseSlash, slashHints } from "../lib/slash";
+import type { Citation, ConversationDetail, Mode, ToggleMode, Vault } from "../lib/types";
 import { Answer } from "./Answer";
 import { ScopePicker } from "./ScopePicker";
 import { ErrorNote, errorText } from "./ErrorNote";
@@ -28,7 +29,7 @@ interface Pending {
 export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onMissing }: Props) {
   const [conv, setConv] = useState<ConversationDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("grounded");
+  const [mode, setMode] = useState<ToggleMode>("grounded");
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -59,10 +60,11 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   const streaming = pending !== null && !pending.done;
 
   async function ask() {
-    const question = input.trim();
+    const typed = input;
+    const { mode: askMode, question } = parseSlash(typed, mode); // a command overrides the toggle once
     if (!question || streaming) return;
     setInput("");
-    const p: Pending = { question, mode, text: "", citations: [], notFound: false, error: null, done: false };
+    const p: Pending = { question, mode: askMode, text: "", citations: [], notFound: false, error: null, done: false };
     setPending(p);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -72,7 +74,7 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
       await api.ask(
         conversationId,
         question,
-        mode,
+        askMode,
         (ev) => {
           if (ev.type === "token") setPending((cur) => (cur ? { ...cur, text: cur.text + ev.text } : cur));
           else if (ev.type === "citations") update({ citations: ev.citations });
@@ -98,7 +100,7 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
     onActivity();
     // A saved Answer now shows from the conversation; keep only failed attempts on screen.
     if (!failed) setPending(null);
-    else setInput((cur) => cur || question);
+    else setInput((cur) => cur || typed.trim());
   }
 
   if (loadError) return <div className="chat"><ErrorNote message={loadError} /></div>;
@@ -106,6 +108,7 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
 
   const vaultById = new Map(vaults.map((v) => [v.id, v]));
   const noVaults = vaults.length === 0;
+  const hints = slashHints(input);
 
   return (
     <div className="chat">
@@ -198,6 +201,17 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
             General
           </button>
         </div>
+        {hints.length > 0 && (
+          <ul className="slash-hints" aria-label="Commands">
+            {hints.map((c) => (
+              <li key={c.name}>
+                <button type="button" onClick={() => setInput(c.name + " ")}>
+                  <b>{c.name}</b> <span className="muted">{c.hint}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -207,7 +221,7 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
               void ask();
             }
           }}
-          placeholder={mode === "grounded" ? "Ask your notes…" : "Ask the model (general knowledge)…"}
+          placeholder={mode === "grounded" ? "Ask your notes… (/ for commands)" : "Ask the model (general knowledge)… (/ for commands)"}
           rows={2}
           aria-label="Question"
         />
@@ -216,7 +230,7 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
             Stop
           </button>
         ) : (
-          <button type="submit" className="primary" disabled={!input.trim()}>
+          <button type="submit" className="primary" disabled={!parseSlash(input, mode).question}>
             Ask
           </button>
         )}

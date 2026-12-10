@@ -35,7 +35,7 @@ def test_add_and_list_vault(env):
     lib, _, tmp = env
     root = make_vault(tmp / "My Vault", {"a.md": "# A\nhello"})
     v = lib.add_vault(root)
-    assert v.name == "My Vault" and Path(v.path) == root.resolve()
+    assert v.name == "My Vault" and v.description == "" and Path(v.path) == root.resolve()
     assert [x.id for x in lib.vaults()] == [v.id]
     assert lib.vaults()[0].note_count == 0 and lib.vaults()[0].last_sync is None
 
@@ -76,6 +76,80 @@ def test_remove_vault_drops_its_notes(env):
     assert index.note_hashes(v.id) == {}
     with pytest.raises(VaultNotFound):
         lib.remove_vault(v.id)
+
+
+def test_update_vault_name_and_description(env):
+    lib, index, tmp = env
+    root = make_vault(tmp / "V", {"a.md": "tomatoes"})
+    v = lib.add_vault(root)
+
+    updated = lib.update_vault(v.id, name="  Garden  ", description="  Line 1\nLine 2\r\nLine 3  ")
+    assert updated.name == "Garden"
+    assert updated.description == "Line 1 Line 2 Line 3"
+    assert updated.path == v.path
+
+    # Partial updates leave the other field intact
+    only_name = lib.update_vault(v.id, name="Herbs")
+    assert only_name.name == "Herbs" and only_name.description == "Line 1 Line 2 Line 3"
+
+    only_desc = lib.update_vault(v.id, description="")
+    assert only_desc.name == "Herbs" and only_desc.description == ""
+
+    # Persists across reloads
+    reloaded = Library(tmp / "data", index).vaults()[0]
+    assert reloaded.name == "Herbs" and reloaded.description == ""
+
+    # Exact length limits succeed
+    exact = lib.update_vault(v.id, name="n" * 80, description="d" * 300)
+    assert len(exact.name) == 80 and len(exact.description) == 300
+
+
+def test_update_vault_validation_and_not_found(env):
+    lib, _, tmp = env
+    v = lib.add_vault(make_vault(tmp / "V", {}))
+
+    with pytest.raises(VaultNotFound):
+        lib.update_vault("nope", name="Garden")
+
+    with pytest.raises(VaultError, match="empty"):
+        lib.update_vault(v.id, name="   ")
+
+    with pytest.raises(VaultError, match="80"):
+        lib.update_vault(v.id, name="x" * 81)
+
+    with pytest.raises(VaultError, match="300"):
+        lib.update_vault(v.id, description="x" * 301)
+
+
+def test_migrates_old_vaults_table_without_description(tmp_path):
+    from localrag.sqlite import connect
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    root = make_vault(tmp_path / "OldVault", {})
+    with connect(data_dir / "library.db") as db:
+        db.execute(
+            "CREATE TABLE vaults ("
+            " id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL,"
+            " norm_path TEXT NOT NULL UNIQUE, added_at TEXT NOT NULL, last_sync TEXT)"
+        )
+        db.execute(
+            "INSERT INTO vaults (id, name, path, norm_path, added_at, last_sync)"
+            " VALUES (?,?,?,?,?,?)",
+            ("v_old", "OldVault", str(root), str(root).lower(), "2026-01-01T00:00:00+00:00", None),
+        )
+
+    index = Index(data_dir / "index", FakeEmbedder())
+    lib = Library(data_dir, index)
+    vaults = lib.vaults()
+    assert len(vaults) == 1
+    assert vaults[0].id == "v_old" and vaults[0].description == ""
+
+    updated = lib.update_vault("v_old", description="Migrated vault")
+    assert updated.description == "Migrated vault"
+
+    # Re-opening is idempotent
+    assert Library(data_dir, index).vaults()[0].description == "Migrated vault"
 
 
 # --- sync ----------------------------------------------------------------------

@@ -295,6 +295,10 @@ code {
 .vault { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
 .vault-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .vault-name { font-weight: 600; }
+.vault-description { margin-top: 2px; overflow-wrap: anywhere; }
+.vault-edit { display: flex; flex-direction: column; gap: 8px; }
+.vault-edit input { width: 100%; }
+.vault-edit-actions { display: flex; gap: 6px; }
 .path { overflow-wrap: anywhere; }
 .vault-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .sync-progress { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }

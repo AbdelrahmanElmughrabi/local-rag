@@ -56,8 +56,11 @@ def test_add_list_sync_remove_vault(client):
     root = make_vault(client.tmp / "V")
     r = client.post("/api/vaults", json={"path": str(root)})
     assert r.status_code == 201
+    assert r.json()["description"] == ""
     vid = r.json()["id"]
-    assert [v["id"] for v in client.get("/api/vaults").json()] == [vid]
+    listed = client.get("/api/vaults").json()
+    assert [v["id"] for v in listed] == [vid]
+    assert listed[0]["description"] == ""
 
     report = client.post(f"/api/vaults/{vid}/sync", json={}).json()
     assert report["added"] == ["Garden.md"] and report["errors"] == []
@@ -65,6 +68,29 @@ def test_add_list_sync_remove_vault(client):
 
     assert client.delete(f"/api/vaults/{vid}").status_code == 204
     assert client.get("/api/vaults").json() == []
+
+
+def test_update_vault_and_validation(synced):
+    client, v = synced
+    r = client.patch(
+        f"/api/vaults/{v['id']}",
+        json={"name": "  Garden notes ", "description": "Vegetables\nand herbs"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["name"] == "Garden notes"
+    assert body["description"] == "Vegetables and herbs"
+    assert body["path"] == v["path"]
+    assert body["sync_progress"] is None
+    assert client.get("/api/vaults").json()[0]["description"] == "Vegetables and herbs"
+
+    bad_name = client.patch(f"/api/vaults/{v['id']}", json={"name": "   "})
+    assert bad_name.status_code == 400 and bad_name.json()["error"] == "vault_error"
+
+    long_desc = client.patch(f"/api/vaults/{v['id']}", json={"description": "x" * 301})
+    assert long_desc.status_code == 400 and long_desc.json()["error"] == "vault_error"
+
+    assert client.patch("/api/vaults/nope", json={"name": "X"}).status_code == 404
 
 
 def test_add_bad_vault_is_400_with_message(client):

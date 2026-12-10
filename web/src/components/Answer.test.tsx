@@ -6,6 +6,7 @@ import type { Citation, Vault } from "../lib/types";
 const vault: Vault = {
   id: "v1",
   name: "Notes",
+  description: "",
   path: "/vault",
   added_at: "",
   last_sync: null,

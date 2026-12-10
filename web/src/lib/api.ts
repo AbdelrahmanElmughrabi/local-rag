@@ -78,6 +78,8 @@ export function createApi(fetchFn: Fetch = (...a) => fetch(...a)) {
     setChatModel: (name: string) => json<{ chat_model: string }>("PUT", "/models/chat", { name }),
     vaults: () => json<Vault[]>("GET", "/vaults"),
     addVault: (path: string) => json<Vault>("POST", "/vaults", { path }),
+    updateVault: (id: string, patch: { name?: string; description?: string }) =>
+      json<Vault>("PATCH", `/vaults/${id}`, patch),
     removeVault: (id: string) => json<void>("DELETE", `/vaults/${id}`),
     syncVault: (id: string) => json<SyncReport>("POST", `/vaults/${id}/sync`),
     syncAll: () => json<SyncReport[]>("POST", "/vaults/sync"),

@@ -8,6 +8,7 @@ export interface SyncProgress {
 export interface Vault {
   id: string;
   name: string;
+  description: string;
   path: string;
   added_at: string;
   last_sync: string | null;

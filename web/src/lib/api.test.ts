@@ -97,4 +97,28 @@ describe("api", () => {
     );
     await expect(bad.setChatModel("nope")).rejects.toMatchObject({ kind: "invalid_model", status: 400 });
   });
+
+  it("updates a vault with PATCH JSON and surfaces validation errors", async () => {
+    const seen: RequestInit[] = [];
+    const updated = {
+      id: "v1",
+      name: "Garden notes",
+      description: "Vegetables and herbs",
+      path: "/path/to/vault",
+      added_at: "2026-01-01T00:00:00+00:00",
+      last_sync: null,
+      note_count: 0,
+      sync_progress: null,
+    };
+    const api = createApi(fakeFetch(new Response(JSON.stringify(updated)), seen));
+    expect(await api.updateVault("v1", { name: "Garden notes", description: "Vegetables and herbs" })).toEqual(updated);
+    expect(seen[0].method).toBe("PATCH");
+    expect((seen[0].headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(seen[0].body).toBe(JSON.stringify({ name: "Garden notes", description: "Vegetables and herbs" }));
+
+    const bad = createApi(
+      fakeFetch(new Response(JSON.stringify({ error: "vault_error", message: "Vault name must not be empty." }), { status: 400 })),
+    );
+    await expect(bad.updateVault("v1", { name: "   " })).rejects.toMatchObject({ kind: "vault_error", status: 400 });
+  });
 });

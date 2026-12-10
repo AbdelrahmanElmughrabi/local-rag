@@ -59,6 +59,11 @@ describe("REST route contracts", () => {
     { name: "set_chat_model", expectedPath: "/api/models/chat", invoke: (api) => api.setChatModel("fake-chat") },
     { name: "add_vault", expectedPath: "/api/vaults", invoke: (api) => api.addVault("/path/to/vault") },
     { name: "list_vaults", expectedPath: "/api/vaults", invoke: (api) => api.vaults() },
+    {
+      name: "update_vault",
+      expectedPath: "/api/vaults/v1",
+      invoke: (api) => api.updateVault("v1", { name: "Garden notes", description: "Vegetables and herbs" }),
+    },
     { name: "sync_vault", expectedPath: "/api/vaults/v1/sync", invoke: (api) => api.syncVault("v1") },
     { name: "sync_all", expectedPath: "/api/vaults/sync", invoke: (api) => api.syncAll() },
     { name: "rebuild_index", expectedPath: "/api/index/rebuild", invoke: (api) => api.rebuildIndex() },

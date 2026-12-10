@@ -142,6 +142,7 @@ def test_all_rest_contracts(tmp_path: Path) -> None:
     # Bodyless action POSTs must succeed without 415
     run("sync_vault", params={"vault_id": vid})
     run("list_vaults")
+    run("update_vault", params={"vault_id": vid})
     run("search")
     run("sync_all")
     run("rebuild_index")

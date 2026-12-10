@@ -264,3 +264,67 @@ def test_vault_ids_and_note_count(tmp_path):
     lib.sync(vid)
     assert lib.vault_ids() == {vid}
     assert lib.vaults()[0].note_count == 1
+
+
+def test_sync_progress_tracks_notes_and_clears_after_success(tmp_path):
+    seen: list[dict[str, int] | None] = []
+    lib_ref: list[Library] = []
+    vid_ref: list[str] = []
+
+    class SpyEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            seen.append(lib_ref[0].progress(vid_ref[0]))
+            return super().embed(texts)
+
+    lib = Library(tmp_path / "data", Index(tmp_path / "data" / "index", SpyEmbedder()))
+    lib_ref.append(lib)
+    root = make_vault(tmp_path / "V", {"a.md": "one", "b.md": "two", "c.md": "three"})
+    v = lib.add_vault(root)
+    vid_ref.append(v.id)
+
+    assert lib.progress(v.id) is None
+    assert lib.progress("unknown") is None
+
+    lib.sync(v.id)
+    assert seen == [
+        {"done": 0, "total": 3},
+        {"done": 1, "total": 3},
+        {"done": 2, "total": 3},
+    ]
+    assert lib.progress(v.id) is None
+
+
+def test_sync_progress_clears_on_llm_error_abort(tmp_path):
+    calls = 0
+    seen: list[dict[str, int] | None] = []
+    lib_ref: list[Library] = []
+    vid_ref: list[str] = []
+
+    class FlakyEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            nonlocal calls
+            calls += 1
+            seen.append(lib_ref[0].progress(vid_ref[0]))
+            if calls == 1:
+                raise LLMUnavailable("Ollama is down")
+            if calls == 3:
+                raise LLMUnavailable("Ollama stopped")
+            return super().embed(texts)
+
+    lib = Library(tmp_path / "data", Index(tmp_path / "data" / "index", FlakyEmbedder()))
+    lib_ref.append(lib)
+    v = lib.add_vault(make_vault(tmp_path / "V", {"a.md": "one", "b.md": "two"}))
+    vid_ref.append(v.id)
+
+    # First sync fails immediately on note 1 (raises LLMUnavailable)
+    with pytest.raises(LLMUnavailable):
+        lib.sync(v.id)
+    assert seen == [{"done": 0, "total": 2}]
+    assert lib.progress(v.id) is None
+
+    # Second sync indexes note 1, then aborts on note 2
+    seen.clear()
+    report = lib.sync(v.id)
+    assert report.added == ["a.md"] and len(report.errors) == 1
+    assert seen == [{"done": 0, "total": 2}, {"done": 1, "total": 2}]
+    assert lib.progress(v.id) is None

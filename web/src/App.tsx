@@ -153,6 +153,7 @@ export default function App() {
           <VaultsView
             vaults={vaults}
             autoSync={status?.auto_sync}
+            onRefreshVaults={refreshVaults}
             onChanged={async () => {
               await refreshVaults();
               await refreshStatus();

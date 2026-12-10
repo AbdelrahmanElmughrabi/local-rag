@@ -10,6 +10,7 @@ const vault: Vault = {
   added_at: "",
   last_sync: null,
   note_count: 1,
+  sync_progress: null,
 };
 
 const vaults = new Map([[vault.id, vault]]);

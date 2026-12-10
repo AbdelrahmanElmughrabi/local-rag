@@ -98,6 +98,29 @@ def test_sync_with_model_down_is_503(tmp_path):
     assert r.status_code == 503 and "Ollama" in r.json()["message"]
 
 
+def test_list_vaults_reports_sync_progress(tmp_path):
+    seen: list[dict | None] = []
+    client_ref: list[TestClient] = []
+
+    class SpyEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            seen.append(client_ref[0].get("/api/vaults").json()[0]["sync_progress"])
+            return super().embed(texts)
+
+    app = create_app(Config(data_dir=tmp_path / "d"), chat=FakeChat(["x"]), embedder=SpyEmbedder())
+    c = TestClient(app, base_url=HOST)
+    client_ref.append(c)
+
+    root = make_vault(tmp_path / "V")
+    (root / "Second.md").write_text("# Second\nMore notes.\n", encoding="utf-8")
+    v = c.post("/api/vaults", json={"path": str(root)}).json()
+
+    assert c.get("/api/vaults").json()[0]["sync_progress"] is None
+    assert c.post(f"/api/vaults/{v['id']}/sync", json={}).status_code == 200
+    assert seen == [{"done": 0, "total": 2}, {"done": 1, "total": 2}]
+    assert c.get("/api/vaults").json()[0]["sync_progress"] is None
+
+
 # --- conversations -----------------------------------------------------------------
 
 

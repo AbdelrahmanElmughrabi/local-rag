@@ -100,7 +100,7 @@ def build_router(
 
     @r.get("/vaults")
     def list_vaults() -> list[dict]:
-        return [asdict(v) for v in library.vaults()]
+        return [{**asdict(v), "sync_progress": library.progress(v.id)} for v in library.vaults()]
 
     @r.post("/vaults", status_code=201)
     def add_vault(body: AddVault) -> dict:

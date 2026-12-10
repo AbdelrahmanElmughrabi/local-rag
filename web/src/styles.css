@@ -297,6 +297,9 @@ code {
 .vault-name { font-weight: 600; }
 .path { overflow-wrap: anywhere; }
 .vault-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.sync-progress { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.sync-progress-track { height: 4px; background: var(--bg-soft); border-radius: 999px; overflow: hidden; }
+.sync-progress-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.2s ease; }
 .report { margin-top: 10px; background: var(--bg-soft); border-radius: 6px; padding: 8px 10px; font-size: 13px; }
 .report-counts { display: flex; flex-wrap: wrap; gap: 14px; }
 .report .bad { color: var(--danger); }

@@ -72,6 +72,8 @@ def test_grounded_answer_streams_and_cites(world):
     assert "[1]" in last and "full sun" in last  # numbered sources
     assert last.index("full sun") < last.index("using only the excerpts")  # rules after sources
     assert "NOT_FOUND" in last
+    assert '"you"' in prompt[0].content and '"you"' in last
+    assert "alone" in last
 
     saved = world[1].messages(cid)
     assert [m.role for m in saved] == ["user", "assistant"]
@@ -204,8 +206,13 @@ def test_first_question_names_the_conversation(world):
     [
         (["NOT", "_FOU", "ND"], True),
         (["  NOT_FOUND\n"], True),
+        (["not_found"], True),
+        (["Not_Found."], True),
+        (["not", "_found", "!"], True),
+        (["NOT_FOUND: The excerpts do not say."], True),
         ([], True),
         (["NOT", "E: tomatoes need sun [1]."], False),  # starts like the marker, isn't
+        (["NOT_FOUND_OK is the flag [1]."], False),  # identifier, not the marker
         (["Tomatoes ", "need sun [1]."], False),
     ],
 )

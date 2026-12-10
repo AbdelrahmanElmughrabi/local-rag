@@ -9,6 +9,7 @@ import type {
   ConversationDetail,
   ErrorKind,
   Mode,
+  Models,
   Status,
   SyncReport,
   Vault,
@@ -72,6 +73,8 @@ export function createApi(fetchFn: Fetch = (...a) => fetch(...a)) {
 
   return {
     status: () => json<Status>("GET", "/status"),
+    models: () => json<Models>("GET", "/models"),
+    setChatModel: (name: string) => json<{ chat_model: string }>("PUT", "/models/chat", { name }),
     vaults: () => json<Vault[]>("GET", "/vaults"),
     addVault: (path: string) => json<Vault>("POST", "/vaults", { path }),
     removeVault: (id: string) => json<void>("DELETE", `/vaults/${id}`),

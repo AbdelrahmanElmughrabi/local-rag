@@ -39,6 +39,10 @@ class Ask(BaseModel):
     mode: Literal["grounded", "general"] = "grounded"
 
 
+class SetChatModel(BaseModel):
+    name: NonEmpty
+
+
 def _conversation(c: Conversation) -> dict[str, Any]:
     d = asdict(c)
     d["scope"] = None if c.scope is None else sorted(c.scope)
@@ -68,12 +72,24 @@ def build_router(
     assistant: Assistant,
     index: Index,
     status: Callable[[], dict[str, Any]],
+    list_models: Callable[[], dict[str, Any]],
+    set_chat_model: Callable[[str], dict[str, Any]],
 ) -> APIRouter:
     r = APIRouter(prefix="/api")
 
     @r.get("/status")
     def get_status() -> dict[str, Any]:
         return {"version": __version__, "index_needs_rebuild": index.needs_rebuild, **status()}
+
+    # --- models ---------------------------------------------------------------------
+
+    @r.get("/models")
+    def get_models() -> dict[str, Any]:
+        return list_models()
+
+    @r.put("/models/chat")
+    def put_chat_model(body: SetChatModel) -> dict[str, Any]:
+        return set_chat_model(body.name)
 
     # --- vaults ---------------------------------------------------------------------
 

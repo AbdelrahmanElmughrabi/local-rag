@@ -7,7 +7,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from localrag.llm import LLMUnavailable, Message, ModelNotFound
-from localrag.llm.ollama import OllamaChat, OllamaEmbedder, ollama_models
+from localrag.llm.ollama import (
+    OllamaChat,
+    OllamaEmbedder,
+    ollama_models,
+    ollama_preload,
+    ollama_unload,
+)
 
 
 class _Stub(BaseHTTPRequestHandler):
@@ -28,6 +34,7 @@ class _Stub(BaseHTTPRequestHandler):
 
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        type(self).last_path = self.path
         type(self).last_request = req
         if req["model"] == "missing":
             self._send(404, json.dumps({"error": "model 'missing' not found"}))
@@ -51,6 +58,8 @@ class _Stub(BaseHTTPRequestHandler):
             self._send(200, "\n".join(json.dumps(x) for x in lines) + "\n", "application/x-ndjson")
         elif self.path == "/api/embed":
             self._send(200, json.dumps({"embeddings": [[0.1, 0.2] for _ in req["input"]]}))
+        elif self.path == "/api/generate":
+            self._send(200, json.dumps({"model": req["model"], "done": True}))
 
 
 @pytest.fixture
@@ -85,6 +94,23 @@ def test_embed_returns_vectors(stub_url):
 
 def test_list_models(stub_url):
     assert ollama_models(stub_url) == ["llama3.2:latest"]
+
+
+def test_unload_and_preload_send_generate_requests(stub_url):
+    ollama_unload(stub_url, "llama3.2:latest")
+    assert _Stub.last_path == "/api/generate"
+    assert _Stub.last_request == {"model": "llama3.2:latest", "keep_alive": 0}
+
+    ollama_preload(stub_url, "qwen3:4b-instruct")
+    assert _Stub.last_path == "/api/generate"
+    assert _Stub.last_request == {"model": "qwen3:4b-instruct"}
+
+
+def test_unload_and_preload_map_errors(stub_url):
+    with pytest.raises(ModelNotFound, match="ollama pull missing"):
+        ollama_preload(stub_url, "missing")
+    with pytest.raises(LLMUnavailable, match="Ollama"):
+        ollama_unload("http://127.0.0.1:1", "m")
 
 
 def test_missing_model_says_how_to_fix(stub_url):

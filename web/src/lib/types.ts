@@ -56,13 +56,21 @@ export interface Status {
   version: string;
   index_needs_rebuild: boolean;
   chat_model: string;
+  chat_context?: number;
+  chat_temperature?: number;
   embed_model: string;
   ollama: { reachable: boolean | null; models: string[] };
+}
+
+export interface Models {
+  chat_model: string;
+  installed: string[];
 }
 
 export type ErrorKind =
   | "llm_unavailable"
   | "model_not_found"
+  | "invalid_model"
   | "index_needs_rebuild"
   | "no_vaults"
   | "vault_error"

@@ -134,3 +134,23 @@ def ollama_models(base_url: str) -> list[str]:
             return [m["name"] for m in json.loads(resp.read()).get("models", [])]
         except _READ_ERRORS as e:
             raise _lost(e) from e
+
+
+def ollama_unload(base_url: str, model: str) -> None:
+    """Unload `model` from Ollama's memory (VRAM/RAM)."""
+    payload = {"model": model, "keep_alive": 0}
+    with _open(f"{base_url.rstrip('/')}/api/generate", payload, CHAT_TIMEOUT_S, model) as resp:
+        try:
+            resp.read()
+        except _READ_ERRORS as e:
+            raise _lost(e) from e
+
+
+def ollama_preload(base_url: str, model: str) -> None:
+    """Load `model` into Ollama's memory without generating text."""
+    payload = {"model": model}
+    with _open(f"{base_url.rstrip('/')}/api/generate", payload, CHAT_TIMEOUT_S, model) as resp:
+        try:
+            resp.read()
+        except _READ_ERRORS as e:
+            raise _lost(e) from e

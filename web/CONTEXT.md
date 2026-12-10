@@ -5,11 +5,11 @@ Main view: React + TypeScript + Vite. Talks only to the backend API at `/api/...
 | File | Role |
 |---|---|
 | `src/lib/sse.ts` | `SseParser.push(chunk) -> RawEvent[]`: incremental text/event-stream parser (chunks may split anywhere, CRLF ok) |
-| `src/lib/api.ts` | `createApi(fetch?)` / `api`: one function per route; writes send JSON; errors → `ApiError(kind, message, status)` (`network` when the backend is down); `ask(id, question, mode, onEvent, signal)` streams `AskEvent`s and adds an `error` if the stream ends without `done` |
+| `src/lib/api.ts` | `createApi(fetch?)` / `api`: one function per route (including `models()`, `setChatModel(name)`); writes send JSON; errors → `ApiError(kind, message, status)` (`network` when the backend is down); `ask(id, question, mode, onEvent, signal)` streams `AskEvent`s and adds an `error` if the stream ends without `done` |
 | `src/lib/answer.ts` | pure helpers: `splitCitations` ([n] markers → segments), `obsidianUrl` (`obsidian://open?path=`), `citationLabel`, `lastMode`, `statusProblems` (banner items from `/api/status`), `commandIn` |
 | `src/lib/types.ts` | API shapes |
-| `src/App.tsx` | state: view (chat / vaults), conversations, vaults, status (polled every 15 s) |
-| `src/components/` | `Sidebar`, `ChatView` (streaming, Stop, mode toggle), `Answer` (citations, sources, not-found, general label, errors), `ScopePicker`, `VaultsView` (add/sync/remove + sync report), `StatusBanner`, `ErrorNote` |
+| `src/App.tsx` | state: view (chat / vaults), conversations, vaults, models (chat model switching), status (polled every 15 s) |
+| `src/components/` | `Sidebar` (conversations, vaults, chat-model picker), `ChatView` (streaming, Stop, mode toggle), `Answer` (citations, sources, not-found, general label, errors), `ScopePicker`, `VaultsView` (add/sync/remove + sync report), `StatusBanner`, `ErrorNote` |
 
 Rules: no logic the backend already has; UI logic worth testing lives in `src/lib` (pure) with `*.test.ts` beside it.
 Run: `npm run dev` (proxy to 127.0.0.1:8765) · `npm test` · `npm run typecheck` · `npm run build`.

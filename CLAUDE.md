@@ -7,6 +7,7 @@ Keep it current while developing:
 - **New open question** → `02 Decisions/Open Questions.md` (notes repo). Don't present undecided things as decided.
 - **Option research** → `04 Research/` (notes repo).
 - **End of a working session** → add/append `05 Dev Log/YYYY-MM-DD.md` (notes repo): done, open, next, naming both repos. Commit in both repos; remind the user to push both.
+- **Private eval sets and kept eval results** → `eval/` (notes repo). Run them from here with `--questions ~/dev/local-rag-notes/eval/<set>.yaml`; this repo only has the demo set.
 - Tag Windows-only things `#linux-port`. Use `[[wikilinks]]` between notes.
 
 ## In this repo

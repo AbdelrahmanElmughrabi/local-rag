@@ -20,3 +20,6 @@ web/dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Claude Code local state
+.claude/

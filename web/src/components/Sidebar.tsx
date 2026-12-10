@@ -5,11 +5,16 @@ interface Props {
   conversations: Conversation[];
   selectedId: string | null;
   vaultsOpen: boolean;
+  chatModel: string | null;
+  installedModels: string[];
+  loadingModel: string | null;
+  modelError: string | null;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onOpenVaults: () => void;
+  onChangeModel: (name: string) => void;
 }
 
 export function Sidebar(p: Props) {
@@ -77,6 +82,36 @@ export function Sidebar(p: Props) {
       <button className={"vaults-button" + (p.vaultsOpen ? " selected" : "")} onClick={p.onOpenVaults}>
         Vaults
       </button>
+      {(p.chatModel || p.installedModels.length > 0) && (
+        <div className="model-picker" style={{ padding: "8px 12px", borderTop: "1px solid var(--border, #ddd)" }}>
+          <label className="muted" htmlFor="chat-model-select" style={{ display: "block", fontSize: "11px", marginBottom: "4px" }}>
+            Chat model
+          </label>
+          <select
+            id="chat-model-select"
+            aria-label="Chat model"
+            value={p.loadingModel ? "__loading__" : (p.chatModel ?? "")}
+            disabled={p.loadingModel !== null || p.installedModels.length === 0}
+            onChange={(e) => p.onChangeModel(e.target.value)}
+            style={{ width: "100%", fontSize: "12px", padding: "4px 6px" }}
+          >
+            {p.loadingModel && <option value="__loading__">Loading {p.loadingModel}...</option>}
+            {p.chatModel && !p.installedModels.includes(p.chatModel) && (
+              <option value={p.chatModel}>{p.chatModel}</option>
+            )}
+            {p.installedModels.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+          {p.modelError && (
+            <div className="error" role="alert" style={{ fontSize: "12px", marginTop: "6px" }}>
+              {p.modelError}
+            </div>
+          )}
+        </div>
+      )}
     </nav>
   );
 }

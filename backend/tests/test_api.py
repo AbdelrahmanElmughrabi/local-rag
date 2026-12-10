@@ -172,7 +172,95 @@ def test_ask_without_vaults_streams_an_error_event(client):
 def test_status_reports_models_and_index(client):
     s = client.get("/api/status").json()
     assert s["chat_model"] == "fake-chat" and s["embed_model"] == "fake-embed"
+    assert s["chat_context"] == 8192 and s["chat_temperature"] == 0.0
     assert s["index_needs_rebuild"] is False and "ollama" in s
+
+
+# --- models ------------------------------------------------------------------------
+
+
+def test_list_models_excludes_embed_models(tmp_path):
+    app = create_app(
+        Config(data_dir=tmp_path / "data", chat_model="llama3.2:latest"),
+        embedder=FakeEmbedder(),
+        chat_factory=lambda name: FakeChat([f"from {name}"], name=name),
+        installed_models=lambda: [
+            "llama3.2:latest",
+            "qwen3:4b-instruct",
+            "qwen3-embedding:0.6b",
+            "nomic-embed-text:latest",
+        ],
+    )
+    c = TestClient(app, base_url=HOST)
+    r = c.get("/api/models")
+    assert r.status_code == 200
+    assert r.json() == {
+        "chat_model": "llama3.2:latest",
+        "installed": ["llama3.2:latest", "qwen3:4b-instruct"],
+    }
+
+
+def test_list_models_when_ollama_down_is_503(tmp_path):
+    def down():
+        raise LLMUnavailable("Can't reach Ollama")
+
+    app = create_app(
+        Config(data_dir=tmp_path / "data"),
+        chat=FakeChat(["x"]),
+        embedder=FakeEmbedder(),
+        installed_models=down,
+    )
+    c = TestClient(app, base_url=HOST)
+    r = c.get("/api/models")
+    assert r.status_code == 503 and r.json()["error"] == "llm_unavailable"
+
+
+def test_switch_chat_model_updates_assistant_status_and_persists(tmp_path):
+    data_dir = tmp_path / "data"
+    installed = ["llama3.2:latest", "qwen3:4b-instruct", "qwen3-embedding:0.6b"]
+    factory = lambda name: FakeChat([f"reply from {name}"], name=name)  # noqa: E731
+
+    app1 = create_app(
+        Config(
+            data_dir=data_dir,
+            chat_model="llama3.2:latest",
+            chat_context=4096,
+            chat_temperature=0.2,
+        ),
+        embedder=FakeEmbedder(),
+        chat_factory=factory,
+        installed_models=lambda: installed,
+    )
+    c1 = TestClient(app1, base_url=HOST)
+
+    bad = c1.put("/api/models/chat", json={"name": "not-installed"})
+    assert bad.status_code == 400 and "not-installed" in bad.json()["message"]
+
+    embed = c1.put("/api/models/chat", json={"name": "qwen3-embedding:0.6b"})
+    assert embed.status_code == 400
+
+    ok = c1.put("/api/models/chat", json={"name": "qwen3:4b-instruct"})
+    assert ok.status_code == 200 and ok.json() == {"chat_model": "qwen3:4b-instruct"}
+    assert c1.get("/api/status").json()["chat_model"] == "qwen3:4b-instruct"
+    assert c1.get("/api/status").json()["chat_context"] == 4096
+    assert c1.get("/api/status").json()["chat_temperature"] == 0.2
+
+    cid = c1.post("/api/conversations", json={}).json()["id"]
+    events = sse(
+        c1.post(f"/api/conversations/{cid}/ask", json={"question": "hi", "mode": "general"}).text
+    )
+    assert "".join(d["text"] for n, d in events if n == "token") == "reply from qwen3:4b-instruct"
+
+    # Restart with the same data_dir: settings.json overrides config.chat_model.
+    app2 = create_app(
+        Config(data_dir=data_dir, chat_model="llama3.2:latest"),
+        embedder=FakeEmbedder(),
+        chat_factory=factory,
+        installed_models=lambda: installed,
+    )
+    c2 = TestClient(app2, base_url=HOST)
+    assert c2.get("/api/models").json()["chat_model"] == "qwen3:4b-instruct"
+    assert c2.get("/api/status").json()["chat_model"] == "qwen3:4b-instruct"
 
 
 def test_other_hosts_are_rejected(client):

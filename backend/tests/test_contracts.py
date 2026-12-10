@@ -137,6 +137,8 @@ def test_all_rest_contracts(tmp_path: Path) -> None:
         return call_contract(client, name, **kwargs)
 
     run("status")
+    models = run("list_models")
+    run("set_chat_model", body_override={"name": models["chat_model"]})
     vault = run("add_vault", body_override={"path": str(vault_root)})
     vid = vault["id"]
     # Bodyless action POSTs must succeed without 415

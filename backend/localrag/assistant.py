@@ -26,12 +26,14 @@ TITLE_MAX = 60
 # Small local models follow instructions best when they come right after the sources,
 # inside the user message, with a short system prompt (tested on llama3.2 3B, T8).
 GROUNDED_SYSTEM = (
-    "You are a careful assistant that answers questions about the user's personal notes."
+    "You are a careful assistant answering the reader's questions from their personal notes. "
+    'Address the reader as "you", never "the user".'
 )
 
-GROUNDED_INSTRUCTIONS = f"""Answer in 1-3 sentences using only the excerpts above. Put the excerpt
-number in square brackets after each fact, for example [2]. If the excerpts do not answer the
-question, reply exactly: {NOT_FOUND_MARK}"""
+GROUNDED_INSTRUCTIONS = f"""Answer in 1-3 sentences using only the excerpts above. Address the
+reader as "you" (never "the user"). Put the excerpt number in square brackets after each fact,
+for example [2]. If the excerpts do not answer the question, reply with {NOT_FOUND_MARK} alone
+and nothing else."""
 
 REWRITE_SYSTEM = """Rewrite the user's latest follow-up into a standalone question that can be
 understood without the conversation. Keep names and specifics. Reply with the standalone question
@@ -212,18 +214,30 @@ class Assistant:
 
 def _unless_not_found(stream: Iterator[str]) -> Iterator[str] | None:
     """Hold back the start of the reply until it's clearly an answer. Returns None (and drains
-    the stream) if the model said NOT_FOUND or said nothing; otherwise all pieces, in order."""
+    the stream) if the model said NOT_FOUND (any case, optional punctuation) or said nothing;
+    otherwise all pieces, in order."""
     head = ""
+    mark_len = len(NOT_FOUND_MARK)
     for piece in stream:
         head += piece
         start = head.lstrip()
-        if start.startswith(NOT_FOUND_MARK):
-            for _ in stream:
-                pass
-            return None
-        if start and not NOT_FOUND_MARK.startswith(start):
-            return chain([head], stream)
-    return None  # ended empty, or with only part of the marker
+        up = start.upper()
+        if not up:
+            continue
+        if len(up) < mark_len:
+            if not NOT_FOUND_MARK.startswith(up):
+                return chain([head], stream)
+            continue
+        if up.startswith(NOT_FOUND_MARK):
+            if len(up) == mark_len:
+                continue  # wait to see if the next char continues an identifier (e.g. NOT_FOUND_OK)
+            nxt = up[mark_len]
+            if not nxt.isalnum() and nxt != "_":
+                for _ in stream:
+                    pass
+                return None
+        return chain([head], stream)
+    return None  # ended empty, or with exact NOT_FOUND / partial marker
 
 
 def _without_trailing_mark(pieces: Iterator[str]) -> Iterator[str]:

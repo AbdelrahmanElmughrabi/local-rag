@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./lib/api";
-import type { Conversation, Status, Vault } from "./lib/types";
+import type { Conversation, Models, Status, Vault } from "./lib/types";
 import { Sidebar } from "./components/Sidebar";
 import { ChatView } from "./components/ChatView";
 import { VaultsView } from "./components/VaultsView";
@@ -14,6 +14,9 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [vaults, setVaults] = useState<Vault[]>([]);
   const [status, setStatus] = useState<Status | null>(null);
+  const [models, setModels] = useState<Models | null>(null);
+  const [loadingModel, setLoadingModel] = useState<string | null>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
   const [backendError, setBackendError] = useState<string | null>(null);
 
   const refreshStatus = useCallback(async () => {
@@ -22,6 +25,15 @@ export default function App() {
       setBackendError(null);
     } catch (e) {
       setBackendError(errorText(e));
+    }
+  }, []);
+
+  const refreshModels = useCallback(async () => {
+    try {
+      setModels(await api.models());
+      setModelError(null);
+    } catch {
+      // StatusBanner reports backend / Ollama reachability.
     }
   }, []);
 
@@ -43,11 +55,31 @@ export default function App() {
 
   useEffect(() => {
     void refreshStatus();
+    void refreshModels();
     void refreshConversations();
     void refreshVaults();
     const t = window.setInterval(refreshStatus, 15000);
     return () => window.clearInterval(t);
-  }, [refreshStatus, refreshConversations, refreshVaults]);
+  }, [refreshStatus, refreshModels, refreshConversations, refreshVaults]);
+
+  async function changeModel(name: string) {
+    if (!name || name === models?.chat_model) return;
+    setLoadingModel(name);
+    setModelError(null);
+    try {
+      const res = await api.setChatModel(name);
+      setModels((prev) =>
+        prev
+          ? { ...prev, chat_model: res.chat_model }
+          : { chat_model: res.chat_model, installed: [res.chat_model] },
+      );
+      await refreshStatus();
+    } catch (e) {
+      setModelError(errorText(e));
+    } finally {
+      setLoadingModel(null);
+    }
+  }
 
   async function newChat() {
     try {
@@ -86,17 +118,25 @@ export default function App() {
         conversations={conversations}
         selectedId={selectedId}
         vaultsOpen={view.kind === "vaults"}
+        chatModel={models?.chat_model ?? status?.chat_model ?? null}
+        installedModels={models?.installed ?? []}
+        loadingModel={loadingModel}
+        modelError={modelError}
         onSelect={(id) => setView({ kind: "chat", id })}
         onNew={newChat}
         onRename={renameChat}
         onDelete={deleteChat}
         onOpenVaults={() => setView({ kind: "vaults" })}
+        onChangeModel={changeModel}
       />
       <main className="main">
         <StatusBanner
           status={status}
           backendError={backendError}
-          onRetry={refreshStatus}
+          onRetry={() => {
+            void refreshStatus();
+            void refreshModels();
+          }}
           onRebuilt={async () => {
             await refreshStatus();
             await refreshVaults();

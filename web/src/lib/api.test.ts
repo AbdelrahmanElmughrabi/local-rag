@@ -75,4 +75,26 @@ describe("api", () => {
     const api = createApi(fakeFetch(new Response(JSON.stringify({ error: "not_found", message: "No such conversation" }), { status: 404 })));
     await expect(api.ask("c", "q", "grounded", () => {})).rejects.toMatchObject({ kind: "not_found" });
   });
+
+  it("lists installed chat models", async () => {
+    const seen: RequestInit[] = [];
+    const payload = { chat_model: "llama3.2:latest", installed: ["llama3.2:latest", "qwen3:4b-instruct"] };
+    const api = createApi(fakeFetch(new Response(JSON.stringify(payload)), seen));
+    expect(await api.models()).toEqual(payload);
+    expect(seen[0].method).toBe("GET");
+  });
+
+  it("switches the chat model with PUT JSON and surfaces errors", async () => {
+    const seen: RequestInit[] = [];
+    const api = createApi(fakeFetch(new Response(JSON.stringify({ chat_model: "qwen3:4b-instruct" })), seen));
+    expect(await api.setChatModel("qwen3:4b-instruct")).toEqual({ chat_model: "qwen3:4b-instruct" });
+    expect(seen[0].method).toBe("PUT");
+    expect((seen[0].headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(seen[0].body).toBe(JSON.stringify({ name: "qwen3:4b-instruct" }));
+
+    const bad = createApi(
+      fakeFetch(new Response(JSON.stringify({ error: "invalid_model", message: "Model 'nope' is not installed." }), { status: 400 })),
+    );
+    await expect(bad.setChatModel("nope")).rejects.toMatchObject({ kind: "invalid_model", status: 400 });
+  });
 });

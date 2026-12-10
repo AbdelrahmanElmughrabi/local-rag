@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -75,3 +77,24 @@ def load_config(path: Path | None = None) -> Config:
             f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors()
         )
         raise ConfigError(f"{path}: {problems}") from e
+
+
+def load_settings(data_dir: Path) -> dict[str, Any]:
+    """Read persisted runtime settings from `<data_dir>/settings.json`."""
+    path = data_dir / "settings.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_settings(data_dir: Path, settings: dict[str, Any]) -> None:
+    """Persist runtime settings to `<data_dir>/settings.json`."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path = data_dir / "settings.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)

@@ -138,6 +138,46 @@ class Conversations:
             row = db.execute("SELECT * FROM messages WHERE id = ?", (cur.lastrowid,)).fetchone()
         return self._message(row)
 
+    def add_exchange(
+        self,
+        conversation_id: str,
+        question: str,
+        answer: str,
+        *,
+        mode: Mode | None = None,
+        citations: list[dict[str, Any]] | None = None,
+        not_found: bool = False,
+        title: str | None = None,
+    ) -> Message:
+        """Save a Question and its Answer in one transaction so concurrent asks stay paired."""
+        now = _now()
+        with connect(self._path) as db:
+            conv = self._row(db, conversation_id)
+            if title and title.strip() and conv["title"] == DEFAULT_TITLE:
+                has_msgs = db.execute(
+                    "SELECT 1 FROM messages WHERE conversation_id = ? LIMIT 1",
+                    (conversation_id,),
+                ).fetchone()
+                if has_msgs is None:
+                    db.execute(
+                        "UPDATE conversations SET title = ? WHERE id = ?",
+                        (title.strip(), conversation_id),
+                    )
+            db.execute(
+                "INSERT INTO messages (conversation_id, role, content, mode, citations, not_found,"
+                " created_at) VALUES (?,?,?,?,?,?,?)",
+                (conversation_id, "user", question, None, "[]", 0, now),
+            )
+            cur = db.execute(
+                "INSERT INTO messages (conversation_id, role, content, mode, citations, not_found,"
+                " created_at) VALUES (?,?,?,?,?,?,?)",
+                (conversation_id, "assistant", answer, mode, json.dumps(citations or []),
+                 int(not_found), now),
+            )  # fmt: skip
+            self._touch(db, conversation_id, now)
+            row = db.execute("SELECT * FROM messages WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return self._message(row)
+
     def messages(self, conversation_id: str, last: int | None = None) -> list[Message]:
         """Oldest first. `last=n` returns only the n most recent (still oldest first)."""
         with connect(self._path) as db:

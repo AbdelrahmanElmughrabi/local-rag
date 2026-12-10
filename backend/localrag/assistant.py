@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from itertools import chain
 from typing import Literal
 
-from localrag.conversations import DEFAULT_TITLE, Conversations
+from localrag.conversations import Conversations
 from localrag.conversations import Message as SavedMessage
 from localrag.index import Hit, Index, IndexNeedsRebuild
 from localrag.llm import ChatModel, LLMError, Message, ModelNotFound
@@ -118,10 +119,13 @@ class Assistant:
         history = self._convs.messages(conversation_id, last=self.history_messages)
 
         def save(content: str, **fields) -> int:
-            if conversation.title == DEFAULT_TITLE and not history:
-                self._convs.rename(conversation_id, _title_from(question))
-            self._convs.add_message(conversation_id, "user", question)
-            return self._convs.add_message(conversation_id, "assistant", content, **fields).id
+            return self._convs.add_exchange(
+                conversation_id,
+                question,
+                content,
+                title=_title_from(question) if not history else None,
+                **fields,
+            ).id
 
         return self._run(save, conversation.scope, question, history, mode)
 
@@ -147,9 +151,10 @@ class Assistant:
             Message("user", question),
         ]
         parts = []
-        for piece in self._chat.stream(messages):
-            parts.append(piece)
-            yield Token(piece)
+        with _closing_stream(self._chat.stream(messages)) as stream:
+            for piece in stream:
+                parts.append(piece)
+                yield Token(piece)
         yield Done(save("".join(parts), mode="general"))
 
     def _grounded(self, save, scope, question, history) -> Iterator[AnswerEvent]:
@@ -173,14 +178,15 @@ class Assistant:
             Message("system", GROUNDED_SYSTEM),
             Message("user", _sources_prompt(hits, standalone)),
         ]
-        pieces = _unless_not_found(self._chat.stream(messages))
-        if pieces is None:
-            yield from self._not_found(save)
-            return
-        parts: list[str] = []
-        for piece in _without_trailing_mark(pieces):
-            parts.append(piece)
-            yield Token(piece)
+        with _closing_stream(self._chat.stream(messages)) as stream:
+            pieces = _unless_not_found(stream)
+            if pieces is None:
+                yield from self._not_found(save)
+                return
+            parts: list[str] = []
+            for piece in _without_trailing_mark(pieces):
+                parts.append(piece)
+                yield Token(piece)
 
         answer = "".join(parts)
         citations = _citations(answer, hits)
@@ -197,19 +203,30 @@ class Assistant:
         transcript = "\n".join(
             f"{m.role.capitalize()}: {m.content or '(no answer found)'}" for m in history
         )
-        reply = "".join(
+        with _closing_stream(
             self._chat.stream(
                 [
                     Message("system", REWRITE_SYSTEM),
                     Message("user", f"Conversation:\n{transcript}\n\nFollow-up: {question}"),
                 ]
             )
-        )
+        ) as stream:
+            reply = "".join(stream)
         line = next((ln.strip() for ln in reply.splitlines() if ln.strip()), "")
         return line.strip('"').strip() or question
 
 
 # --- helpers ------------------------------------------------------------------------------
+
+
+@contextmanager
+def _closing_stream(stream: Iterator[str]) -> Iterator[Iterator[str]]:
+    try:
+        yield stream
+    finally:
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
 
 
 def _unless_not_found(stream: Iterator[str]) -> Iterator[str] | None:

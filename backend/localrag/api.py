@@ -50,20 +50,25 @@ def _conversation(c: Conversation) -> dict[str, Any]:
 
 
 def _sse(events: Iterator) -> Iterator[str]:
-    for e in events:
-        if isinstance(e, Token):
-            name, data = "token", {"text": e.text}
-        elif isinstance(e, Citations):
-            name, data = "citations", {"citations": [asdict(c) for c in e.citations]}
-        elif isinstance(e, NotFound):
-            name, data = "not_found", {}
-        elif isinstance(e, Error):
-            name, data = "error", {"kind": e.kind, "message": e.message}
-        elif isinstance(e, Done):
-            name, data = "done", {"message_id": e.message_id}
-        else:  # pragma: no cover - new event types must be mapped here
-            continue
-        yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    try:
+        for e in events:
+            if isinstance(e, Token):
+                name, data = "token", {"text": e.text}
+            elif isinstance(e, Citations):
+                name, data = "citations", {"citations": [asdict(c) for c in e.citations]}
+            elif isinstance(e, NotFound):
+                name, data = "not_found", {}
+            elif isinstance(e, Error):
+                name, data = "error", {"kind": e.kind, "message": e.message}
+            elif isinstance(e, Done):
+                name, data = "done", {"message_id": e.message_id}
+            else:  # pragma: no cover - new event types must be mapped here
+                continue
+            yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    finally:
+        close = getattr(events, "close", None)
+        if callable(close):
+            close()
 
 
 def build_router(

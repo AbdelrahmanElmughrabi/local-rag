@@ -9,10 +9,13 @@ from pathlib import Path
 
 import pytest
 
+from localrag import __main__ as cli
 from localrag import launch
+from localrag.config import Config
 from localrag.launch import (
     LaunchError,
     ensure_ui_built,
+    find_app_browser,
     open_when_ready,
     open_window,
     ui_needs_build,
@@ -106,8 +109,107 @@ def test_missing_npm_with_stale_build_warns_and_continues(tmp_path):
 
 def test_open_window_uses_the_default_browser():
     opened: list[str] = []
-    open_window("http://x/", opener=opened.append)
+
+    def must_not_lookup() -> str | None:
+        raise AssertionError("browser lookup must not run when app_window is False")
+
+    open_window("http://x/", opener=opened.append, find_browser=must_not_lookup)
     assert opened == ["http://x/"]
+
+
+def test_open_window_app_mode_spawns_browser_with_separate_profile(tmp_path: Path):
+    opened: list[str] = []
+    started: list[list[str]] = []
+    open_window(
+        "http://127.0.0.1:8765/",
+        app_window=True,
+        data_dir=tmp_path,
+        opener=opened.append,
+        find_browser=lambda: "/usr/bin/chromium",
+        spawn=started.append,
+    )
+    assert opened == []
+    assert started == [
+        [
+            "/usr/bin/chromium",
+            "--app=http://127.0.0.1:8765/",
+            f"--user-data-dir={tmp_path / 'app-window-profile'}",
+        ]
+    ]
+
+
+def test_open_window_app_mode_falls_back_when_no_browser_found(tmp_path: Path):
+    opened: list[str] = []
+    started: list[list[str]] = []
+    logs: list[str] = []
+    open_window(
+        "http://127.0.0.1:8765/",
+        app_window=True,
+        data_dir=tmp_path,
+        opener=opened.append,
+        find_browser=lambda: None,
+        spawn=started.append,
+        log=logs.append,
+    )
+    assert started == []
+    assert opened == ["http://127.0.0.1:8765/"]
+    assert len(logs) == 1
+    assert "default browser" in logs[0]
+
+
+def test_find_app_browser_windows_prefers_edge_then_chrome_case_insensitive(tmp_path: Path):
+    pf86 = tmp_path / "pf86"
+    pf = tmp_path / "pf"
+    edge = pf86 / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+    chrome = pf / "Google" / "Chrome" / "Application" / "chrome.exe"
+    edge.parent.mkdir(parents=True)
+    chrome.parent.mkdir(parents=True)
+    edge.write_text("")
+    chrome.write_text("")
+    env = {"PROGRAMFILES(X86)": str(pf86), "PROGRAMFILES": str(pf)}
+
+    assert find_app_browser(platform="win32", env=env) == str(edge)
+    edge.unlink()
+    assert find_app_browser(platform="win32", env=env) == str(chrome)
+    assert find_app_browser(platform="win32", env={}) is None
+
+
+def test_find_app_browser_linux_checks_path_in_order():
+    found = find_app_browser(
+        platform="linux",
+        which=lambda name: "/usr/bin/google-chrome" if name == "google-chrome" else None,
+    )
+    assert found == "/usr/bin/google-chrome"
+    assert find_app_browser(platform="linux", which=lambda _: None) is None
+
+
+@pytest.mark.parametrize(
+    ("cfg_value", "flags", "expected"),
+    [
+        (False, ["--app"], False),
+        (False, ["--app", "--app-window"], True),
+        (True, ["--app"], True),
+        (True, ["--app", "--no-app-window"], False),
+    ],
+)
+def test_cli_app_window_flag_overrides_config(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    cfg_value: bool,
+    flags: list[str],
+    expected: bool,
+):
+    calls: list[tuple[str, bool, Path | None]] = []
+
+    def fake_open(url: str, *, app_window: bool = False, data_dir: Path | None = None) -> None:
+        calls.append((url, app_window, data_dir))
+
+    monkeypatch.setattr(cli, "load_config", lambda: Config(data_dir=tmp_path, app_window=cfg_value))
+    monkeypatch.setattr(cli, "is_running", lambda _: True)
+    monkeypatch.setattr(cli, "open_window", fake_open)
+
+    assert cli.main(flags) == 0
+    assert calls == [("http://127.0.0.1:8765/", expected, tmp_path)]
 
 
 def test_open_when_ready_waits_for_the_server():

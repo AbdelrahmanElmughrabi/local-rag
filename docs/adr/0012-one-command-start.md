@@ -8,6 +8,8 @@ date: 2026-12-10
 
 The first version opened a borderless Edge/Chrome app-mode window; it was dropped because it ran inside the user's normal browser profile and is Windows-centric. A separate window comes later with the Companion shell.
 
+**Amended (M2):** the app window is back as an opt-in (`app_window = true` or `--app-window`), off by default. It runs Edge/Chrome/Chromium in app mode with its own profile in the data dir, never the user's normal profile; with the option off there is no browser lookup at all.
+
 ## Consequences
 
 - The console window is the server; closing it stops the app.

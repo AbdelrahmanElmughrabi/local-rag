@@ -40,6 +40,7 @@ class Config(BaseModel):
     not_found_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
     top_k: int = Field(default=8, ge=1, le=50)
     max_chunks_per_note: int = Field(default=3, ge=0, le=50)  # 0 = no cap
+    app_window: bool = False
 
     @field_validator("host")
     @classmethod

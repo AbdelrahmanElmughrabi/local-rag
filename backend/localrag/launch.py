@@ -1,5 +1,5 @@
 """App launch helpers for `python -m localrag --app`: build the Main view when it is missing or
-out of date, and open it in the default browser.
+out of date, and open it in the default browser (or an opt-in Chromium app window).
 
 Only the entry point (`__main__`) calls these; nothing else in the backend depends on them.
 """
@@ -7,14 +7,18 @@ Only the entry point (`__main__`) calls these; nothing else in the backend depen
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
 import webbrowser
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+
+from localrag.config import default_data_dir
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 UI_SOURCES = ("src", "index.html", "package.json", "package-lock.json", "vite.config.ts")
@@ -76,9 +80,60 @@ def ensure_ui_built(
 
 # --- browser ------------------------------------------------------------------------
 
+_WIN_BROWSERS = (
+    ("programfiles(x86)", "Microsoft", "Edge", "Application", "msedge.exe"),
+    ("programfiles", "Microsoft", "Edge", "Application", "msedge.exe"),
+    ("localappdata", "Microsoft", "Edge", "Application", "msedge.exe"),
+    ("programfiles", "Google", "Chrome", "Application", "chrome.exe"),
+    ("programfiles(x86)", "Google", "Chrome", "Application", "chrome.exe"),
+    ("localappdata", "Google", "Chrome", "Application", "chrome.exe"),
+)
+_LINUX_BROWSERS = ("chromium", "chromium-browser", "google-chrome", "microsoft-edge")
 
-def open_window(url: str, opener: Callable[[str], object] = webbrowser.open) -> None:
-    """Open the app in the user's default browser (a tab, not a separate profile)."""
+
+def find_app_browser(
+    *,
+    platform: str | None = None,
+    env: Mapping[str, str] | None = None,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    """Locate a Chromium-based browser that supports `--app=<url>`."""
+    plat = sys.platform if platform is None else platform
+    if plat == "win32":
+        env_ci = {k.lower(): v for k, v in (os.environ if env is None else env).items()}
+        for var, *parts in _WIN_BROWSERS:
+            base = env_ci.get(var)
+            if not base:
+                continue
+            candidate = Path(base, *parts)
+            if candidate.is_file():
+                return str(candidate)
+        return None
+    for name in _LINUX_BROWSERS:
+        found = which(name)
+        if found:
+            return found
+    return None
+
+
+def open_window(
+    url: str,
+    *,
+    app_window: bool = False,
+    data_dir: Path | None = None,
+    opener: Callable[[str], object] = webbrowser.open,
+    find_browser: Callable[[], str | None] = find_app_browser,
+    spawn: Callable[[list[str]], object] = subprocess.Popen,
+    log: Callable[[str], None] = print,
+) -> None:
+    """Open the app in the default browser, or in a Chromium app window with its own profile."""
+    if app_window:
+        browser = find_browser()
+        if browser is not None:
+            profile_dir = (data_dir or default_data_dir()) / "app-window-profile"
+            spawn([browser, f"--app={url}", f"--user-data-dir={profile_dir}"])
+            return
+        log("No Chromium-based browser found for app window; opening in the default browser.")
     opener(url)
 
 

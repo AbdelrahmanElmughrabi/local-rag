@@ -16,3 +16,4 @@ embed_model = "qwen3-embedding:0.6b"
 not_found_threshold = 0.45
 top_k = 8                  # sources given to the model per question
 max_chunks_per_note = 3    # one Note can fill at most this many of the top_k slots (0 = no cap)
+app_window = false         # open --app in a borderless Chromium/Edge window (separate profile)

@@ -13,15 +13,20 @@ def test_missing_file_gives_defaults(tmp_path: Path):
     assert cfg.data_dir == default_data_dir()
     assert (cfg.chat_context, cfg.chat_temperature) == (8192, 0.0)
     assert (cfg.not_found_threshold, cfg.top_k, cfg.max_chunks_per_note) == (0.45, 8, 3)
+    assert cfg.app_window is False
 
 
 def test_file_overrides_defaults(tmp_path: Path):
     f = tmp_path / "config.toml"
-    f.write_text('chat_model = "qwen3:4b"\nport = 9000\ndata_dir = "D:/rag"\n', encoding="utf-8")
+    f.write_text(
+        'chat_model = "qwen3:4b"\nport = 9000\ndata_dir = "D:/rag"\napp_window = true\n',
+        encoding="utf-8",
+    )
     cfg = load_config(f)
     assert cfg.chat_model == "qwen3:4b"
     assert cfg.port == 9000
     assert cfg.data_dir == Path("D:/rag")
+    assert cfg.app_window is True
 
 
 def test_unknown_key_is_rejected(tmp_path: Path):

@@ -28,8 +28,9 @@ Then: **Vaults** → paste the path of an Obsidian vault folder → **Add** (it 
 The same from a terminal:
 ```
 cd backend
-uv run python -m localrag --app   # build UI if needed + open in browser
-uv run python -m localrag         # backend only, at http://127.0.0.1:8765
+uv run python -m localrag --app               # build UI if needed + open in browser
+uv run python -m localrag --app --app-window  # opt-in borderless Chromium/Edge window (or app_window = true in config; --no-app-window disables)
+uv run python -m localrag                     # backend only, at http://127.0.0.1:8765
 ```
 
 ## Configuration

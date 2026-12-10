@@ -5,9 +5,9 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 
 | Module | Status | Interface (short) |
 |---|---|---|
-| `config.py` | done (T1) | `load_config(path?) -> Config` · `default_data_dir()`; keys: data_dir, host, port, ollama_url, chat_model, chat_context (8192), chat_temperature (0), embed_model, not_found_threshold (0.45), top_k (8), max_chunks_per_note (3; 0 = off) |
+| `config.py` | done (T1) | `load_config(path?) -> Config` · `default_data_dir()`; keys: data_dir, host, port, ollama_url, chat_model, chat_context (8192), chat_temperature (0), embed_model, not_found_threshold (0.45), top_k (8), max_chunks_per_note (3; 0 = off), app_window (false) |
 | `app.py` | done (T1, T9) | `create_app(config, chat?, embedder?)`: wires everything (Ollama by default, fakes in tests), error → HTTP mapping, local-only guard (Host must be loopback; writes need JSON and no foreign Origin), serves `web/dist` if built |
-| `launch.py` | done (T11) | used only by `__main__ --app`: `ensure_ui_built(web_dir)` (npm ci/build when `dist` missing or stale) · `open_window(url)` (default browser) · `is_running(base_url)` · `open_when_ready(base_url)` |
+| `launch.py` | done (T11) | used only by `__main__ --app`: `ensure_ui_built(web_dir)` (npm ci/build when `dist` missing or stale) · `find_app_browser()` · `open_window(url, app_window?, data_dir?)` (default browser, or opt-in Chromium `--app=` with `<data_dir>/app-window-profile`) · `is_running(base_url)` · `open_when_ready(base_url)` |
 | `api.py` | done (T9) | `/api/status` · `/api/vaults` (GET, POST, DELETE `/{id}`, POST `/{id}/sync`, POST `/sync`) · POST `/api/index/rebuild` · `/api/conversations` (GET, POST, GET/PATCH/DELETE `/{id}`) · POST `/api/conversations/{id}/ask` → SSE events `token`, `citations`, `not_found`, `error`, `done` |
 | `llm/` | done (T2, T12) | `ChatModel.stream(messages)`, `Embedder.embed(texts)`, `ollama_models(url)`; errors `LLMUnavailable`, `ModelNotFound` · adapters `ollama.py` (`OllamaChat(url, model, context?, temperature?)` → Ollama `options`), `fake.py` |
 | `notes.py` | done (T3) | `parse_note(text, path) -> ParsedNote(title, frontmatter, tags, links, chunks[Chunk(heading_path, text, ordinal)])`; pure, never raises; Chunk text = body only (caller adds title/heading context); `MAX_CHARS`=2400 |

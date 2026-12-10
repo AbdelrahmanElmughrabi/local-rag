@@ -24,6 +24,11 @@ class AddVault(BaseModel):
     path: NonEmpty
 
 
+class UpdateVault(BaseModel):
+    name: str | None = None
+    description: str | None = None
+
+
 class NewConversation(BaseModel):
     scope: list[str] | None = None
     title: NonEmpty | None = None
@@ -105,6 +110,11 @@ def build_router(
     @r.post("/vaults", status_code=201)
     def add_vault(body: AddVault) -> dict:
         return asdict(library.add_vault(body.path))
+
+    @r.patch("/vaults/{vault_id}")
+    def update_vault(vault_id: str, body: UpdateVault) -> dict:
+        v = library.update_vault(vault_id, name=body.name, description=body.description)
+        return {**asdict(v), "sync_progress": library.progress(v.id)}
 
     @r.delete("/vaults/{vault_id}", status_code=204)
     def remove_vault(vault_id: str) -> Response:

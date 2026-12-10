@@ -32,6 +32,7 @@
     "response": {
       "id": "v1",
       "name": "Garden",
+      "description": "",
       "path": "/path/to/vault",
       "added_at": "2026-01-01T00:00:00+00:00",
       "last_sync": null,
@@ -46,6 +47,7 @@
       {
         "id": "v1",
         "name": "Garden",
+        "description": "",
         "path": "/path/to/vault",
         "added_at": "2026-01-01T00:00:00+00:00",
         "last_sync": "2026-01-01T00:00:01+00:00",
@@ -53,6 +55,25 @@
         "sync_progress": null
       }
     ]
+  },
+  "update_vault": {
+    "method": "PATCH",
+    "path": "/api/vaults/{vault_id}",
+    "status": 200,
+    "request": {
+      "name": "Garden notes",
+      "description": "Vegetables and herbs"
+    },
+    "response": {
+      "id": "v1",
+      "name": "Garden notes",
+      "description": "Vegetables and herbs",
+      "path": "/path/to/vault",
+      "added_at": "2026-01-01T00:00:00+00:00",
+      "last_sync": "2026-01-01T00:00:01+00:00",
+      "note_count": 6,
+      "sync_progress": null
+    }
   },
   "sync_vault": {
     "method": "POST",

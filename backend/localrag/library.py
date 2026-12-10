@@ -24,6 +24,8 @@ from localrag.notes import parse_note
 from localrag.sqlite import connect
 
 ALWAYS_SKIP_DIRS = {".obsidian", ".trash", ".git"}
+MAX_VAULT_NAME = 80
+MAX_VAULT_DESCRIPTION = 300
 
 
 class VaultError(Exception):
@@ -42,6 +44,7 @@ class Vault:
     added_at: str
     last_sync: str | None
     note_count: int
+    description: str = ""
 
 
 @dataclass
@@ -76,8 +79,12 @@ class Library:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS vaults ("
                 " id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL,"
-                " norm_path TEXT NOT NULL UNIQUE, added_at TEXT NOT NULL, last_sync TEXT)"
+                " norm_path TEXT NOT NULL UNIQUE, added_at TEXT NOT NULL, last_sync TEXT,"
+                " description TEXT NOT NULL DEFAULT '')"
             )
+            cols = {r["name"] for r in db.execute("PRAGMA table_info(vaults)")}
+            if "description" not in cols:
+                db.execute("ALTER TABLE vaults ADD COLUMN description TEXT NOT NULL DEFAULT ''")
 
     def _db(self):
         return connect(self._db_path)
@@ -108,6 +115,36 @@ class Library:
                 )
         except sqlite3.IntegrityError as e:
             raise VaultError(f"'{root}' is already registered.") from e
+        return self._get(vault_id)
+
+    def update_vault(
+        self, vault_id: str, *, name: str | None = None, description: str | None = None
+    ) -> Vault:
+        self._get(vault_id)
+        updates: list[str] = []
+        params: list[str] = []
+        if name is not None:
+            clean_name = name.strip()
+            if not clean_name:
+                raise VaultError("Vault name must not be empty.")
+            if len(clean_name) > MAX_VAULT_NAME:
+                raise VaultError(f"Vault name must be at most {MAX_VAULT_NAME} characters.")
+            updates.append("name = ?")
+            params.append(clean_name)
+        if description is not None:
+            clean_desc = (
+                description.replace("\r\n", " ").replace("\n", " ").replace("\r", " ").strip()
+            )
+            if len(clean_desc) > MAX_VAULT_DESCRIPTION:
+                raise VaultError(
+                    f"Vault description must be at most {MAX_VAULT_DESCRIPTION} characters."
+                )
+            updates.append("description = ?")
+            params.append(clean_desc)
+        if updates:
+            params.append(vault_id)
+            with self._db() as db:
+                db.execute(f"UPDATE vaults SET {', '.join(updates)} WHERE id = ?", params)
         return self._get(vault_id)
 
     def remove_vault(self, vault_id: str) -> None:
@@ -142,6 +179,7 @@ class Library:
             added_at=row["added_at"],
             last_sync=row["last_sync"],
             note_count=self._index.note_count(row["id"]),
+            description=row["description"],
         )
 
     # --- sync -------------------------------------------------------------------

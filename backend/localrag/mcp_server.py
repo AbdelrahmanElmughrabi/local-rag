@@ -180,6 +180,7 @@ class LocalRagClient:
             {
                 "id": v["id"],
                 "name": v["name"],
+                "description": v.get("description", ""),
                 "note_count": v["note_count"],
                 "last_sync": v["last_sync"],
             }
@@ -286,7 +287,8 @@ def create_mcp_server(
 
     @server.tool(annotations=_READ_ONLY)
     def list_vaults() -> list[dict[str, Any]]:
-        """List registered vaults with id, name, note count, and last sync timestamp."""
+        """List registered vaults with id, name, description, note count, and last sync
+        timestamp. Use name and description to choose a vault_id for search_notes or ask."""
         return rag.list_vaults()
 
     @server.tool(annotations=_READ_ONLY)

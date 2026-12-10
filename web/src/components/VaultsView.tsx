@@ -18,6 +18,11 @@ export function VaultsView({ vaults, autoSync, onRefreshVaults, onChanged }: Pro
   const [busy, setBusy] = useState<Set<string>>(new Set()); // vault ids being synced, or "all" / "add"
   const [reports, setReports] = useState<Record<string, SyncReport>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [draftDescription, setDraftDescription] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const refreshRef = useRef(onRefreshVaults);
   refreshRef.current = onRefreshVaults;
@@ -88,10 +93,38 @@ export function VaultsView({ vaults, autoSync, onRefreshVaults, onChanged }: Pro
     }
   }
 
+  function startEdit(v: Vault) {
+    setEditingId(v.id);
+    setDraftName(v.name);
+    setDraftDescription(v.description);
+    setEditError(null);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditError(null);
+  }
+
+  async function saveEdit(id: string) {
+    if (saving || !draftName.trim()) return;
+    setSaving(true);
+    setEditError(null);
+    try {
+      await api.updateVault(id, { name: draftName, description: draftDescription });
+      setEditingId(null);
+      await onRefreshVaults();
+    } catch (e) {
+      setEditError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function remove(v: Vault) {
     if (!confirm(`Remove "${v.name}" from Local RAG? Its index is deleted; your notes are not touched.`)) return;
     try {
       await api.removeVault(v.id);
+      if (editingId === v.id) cancelEdit();
       setReports(({ [v.id]: _drop, ...rest }) => rest);
       await onChanged();
     } catch (e) {
@@ -146,26 +179,73 @@ export function VaultsView({ vaults, autoSync, onRefreshVaults, onChanged }: Pro
         {vaults.length === 0 && <p className="muted">No vaults yet.</p>}
         <ul className="vault-list">
           {vaults.map((v) => {
-            const syncing = busy.has(v.id) || syncingAll;
+            const syncing = busy.has(v.id) || syncingAll || v.sync_progress !== null;
+            const editing = editingId === v.id;
             return (
               <li key={v.id} className="vault">
-                <div className="vault-head">
-                  <div>
-                    <div className="vault-name">{v.name}</div>
-                    <div className="muted small path">{v.path}</div>
-                    <div className="muted small">
-                      {v.note_count} notes · {v.last_sync ? `synced ${new Date(v.last_sync).toLocaleString()}` : "never synced"}
+                {editing ? (
+                  <form
+                    className="vault-edit"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveEdit(v.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        cancelEdit();
+                      }
+                    }}
+                  >
+                    <input
+                      value={draftName}
+                      onChange={(e) => setDraftName(e.target.value)}
+                      aria-label="Vault name"
+                      maxLength={80}
+                      autoFocus
+                      disabled={saving}
+                    />
+                    <input
+                      value={draftDescription}
+                      onChange={(e) => setDraftDescription(e.target.value)}
+                      aria-label="Vault description"
+                      placeholder="What's in this vault? Shown to AI tools"
+                      maxLength={300}
+                      disabled={saving}
+                    />
+                    <div className="vault-edit-actions">
+                      <button type="submit" className="primary" disabled={saving || syncing || !draftName.trim()}>
+                        {saving ? "Saving…" : "Save"}
+                      </button>
+                      <button type="button" onClick={cancelEdit} disabled={saving}>
+                        Cancel
+                      </button>
+                    </div>
+                    {editError && <ErrorNote message={editError} />}
+                  </form>
+                ) : (
+                  <div className="vault-head">
+                    <div>
+                      <div className="vault-name">{v.name}</div>
+                      {v.description && <div className="muted small vault-description">{v.description}</div>}
+                      <div className="muted small path">{v.path}</div>
+                      <div className="muted small">
+                        {v.note_count} notes · {v.last_sync ? `synced ${new Date(v.last_sync).toLocaleString()}` : "never synced"}
+                      </div>
+                    </div>
+                    <div className="vault-actions">
+                      <button onClick={() => startEdit(v)} disabled={syncing}>
+                        Edit
+                      </button>
+                      <button onClick={() => sync(v.id)} disabled={syncing}>
+                        {syncing ? "Syncing…" : "Sync"}
+                      </button>
+                      <button className="danger" onClick={() => remove(v)} disabled={syncing}>
+                        Remove
+                      </button>
                     </div>
                   </div>
-                  <div className="vault-actions">
-                    <button onClick={() => sync(v.id)} disabled={syncing}>
-                      {syncing ? "Syncing…" : "Sync"}
-                    </button>
-                    <button className="danger" onClick={() => remove(v)} disabled={syncing}>
-                      Remove
-                    </button>
-                  </div>
-                </div>
+                )}
                 {v.sync_progress && (
                   <div className="sync-progress">
                     <div className="muted small">{progressLabel(v.sync_progress)}</div>

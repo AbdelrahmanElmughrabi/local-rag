@@ -5,7 +5,7 @@ The shared language for the local RAG app: what the user's knowledge is made of,
 ## Knowledge
 
 **Vault**:
-An Obsidian folder the user has registered as a place the app reads **Notes** from.
+An Obsidian folder the user has registered as a place the app reads **Notes** from, with an editable name (default: folder name) and one-line description.
 _Avoid_: folder, source, library
 
 **Note**:

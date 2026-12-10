@@ -81,9 +81,19 @@ def test_list_vaults(tmp_path: Path):
     assert len(vaults) == 1
     assert vaults[0]["id"] == v["id"]
     assert vaults[0]["name"] == "V"
+    assert vaults[0]["description"] == ""
     assert vaults[0]["note_count"] == 1
     assert vaults[0]["last_sync"] is not None
-    assert set(vaults[0]) == {"id", "name", "note_count", "last_sync"}
+    assert set(vaults[0]) == {"id", "name", "description", "note_count", "last_sync"}
+
+    res = tc.patch(
+        f"/api/vaults/{v['id']}",
+        json={"name": "Garden", "description": "Planting logs and soil notes"},
+    )
+    assert res.status_code == 200
+    updated = rag.list_vaults()
+    assert updated[0]["name"] == "Garden"
+    assert updated[0]["description"] == "Planting logs and soil notes"
 
 
 def test_search_notes_returns_hits_and_respects_vault_and_limit(tmp_path: Path):
@@ -200,6 +210,8 @@ def test_tool_parameters_are_described_for_clients(tmp_path: Path):
     vault_param = tools["search_notes"].input_schema["properties"]["vault_id"]
     assert "list_vaults" in vault_param["description"]
     assert "best match first" in (tools["search_notes"].description or "")
+    list_desc = tools["list_vaults"].description or ""
+    assert "description" in list_desc and "vault_id" in list_desc
 
 
 def test_search_hits_carry_rank_in_order(tmp_path: Path):

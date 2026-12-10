@@ -7,3 +7,5 @@ port = 8765
 ollama_url = "http://127.0.0.1:11434"
 chat_model = "llama3.2"
 embed_model = "qwen3-embedding:0.6b"
+not_found_threshold = 0.5  # best match below this -> "not in your notes" (0..1)
+top_k = 8                  # sources given to the model per question

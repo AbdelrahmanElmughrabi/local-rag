@@ -1,0 +1,147 @@
+"""HTTP API: thin routes over Library, Conversations and Assistant. No logic of its own."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator
+from dataclasses import asdict
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, StringConstraints
+
+from localrag import __version__
+from localrag.assistant import Assistant, Citations, Done, Error, NotFound, Token
+from localrag.conversations import Conversation, Conversations
+from localrag.index import Index
+from localrag.library import Library
+
+NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class AddVault(BaseModel):
+    path: NonEmpty
+
+
+class NewConversation(BaseModel):
+    scope: list[str] | None = None
+    title: str | None = None
+
+
+class EditConversation(BaseModel):
+    title: NonEmpty | None = None
+    scope: list[str] | None = None
+
+
+class Ask(BaseModel):
+    question: NonEmpty
+    mode: Literal["grounded", "general"] = "grounded"
+
+
+def _conversation(c: Conversation) -> dict[str, Any]:
+    d = asdict(c)
+    d["scope"] = None if c.scope is None else sorted(c.scope)
+    return d
+
+
+def _sse(events: Iterator) -> Iterator[str]:
+    for e in events:
+        if isinstance(e, Token):
+            name, data = "token", {"text": e.text}
+        elif isinstance(e, Citations):
+            name, data = "citations", {"citations": [asdict(c) for c in e.citations]}
+        elif isinstance(e, NotFound):
+            name, data = "not_found", {}
+        elif isinstance(e, Error):
+            name, data = "error", {"kind": e.kind, "message": e.message}
+        elif isinstance(e, Done):
+            name, data = "done", {"message_id": e.message_id}
+        else:  # pragma: no cover - new event types must be mapped here
+            continue
+        yield f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def build_router(
+    library: Library,
+    conversations: Conversations,
+    assistant: Assistant,
+    index: Index,
+    status: Callable[[], dict[str, Any]],
+) -> APIRouter:
+    r = APIRouter(prefix="/api")
+
+    @r.get("/status")
+    def get_status() -> dict[str, Any]:
+        return {"version": __version__, "index_needs_rebuild": index.needs_rebuild, **status()}
+
+    # --- vaults ---------------------------------------------------------------------
+
+    @r.get("/vaults")
+    def list_vaults() -> list[dict]:
+        return [asdict(v) for v in library.vaults()]
+
+    @r.post("/vaults", status_code=201)
+    def add_vault(body: AddVault) -> dict:
+        return asdict(library.add_vault(body.path))
+
+    @r.delete("/vaults/{vault_id}", status_code=204)
+    def remove_vault(vault_id: str) -> Response:
+        library.remove_vault(vault_id)
+        return Response(status_code=204)
+
+    @r.post("/vaults/sync")
+    def sync_all() -> list[dict]:
+        return [asdict(rep) for rep in library.sync_all()]
+
+    @r.post("/vaults/{vault_id}/sync")
+    def sync_vault(vault_id: str) -> dict:
+        return asdict(library.sync(vault_id))
+
+    @r.post("/index/rebuild")
+    def rebuild_index() -> list[dict]:
+        index.reset()
+        return [asdict(rep) for rep in library.sync_all()]
+
+    # --- conversations --------------------------------------------------------------
+
+    @r.get("/conversations")
+    def list_conversations() -> list[dict]:
+        return [_conversation(c) for c in conversations.list()]
+
+    @r.post("/conversations", status_code=201)
+    def create_conversation(body: NewConversation) -> dict:
+        scope = None if body.scope is None else set(body.scope)
+        return _conversation(conversations.create(scope=scope, title=body.title))
+
+    @r.get("/conversations/{conversation_id}")
+    def get_conversation(conversation_id: str) -> dict:
+        d = _conversation(conversations.get(conversation_id))
+        d["messages"] = [asdict(m) for m in conversations.messages(conversation_id)]
+        return d
+
+    @r.patch("/conversations/{conversation_id}")
+    def edit_conversation(conversation_id: str, body: EditConversation) -> dict:
+        if body.title is not None:
+            conversations.rename(conversation_id, body.title)
+        if "scope" in body.model_fields_set:
+            conversations.set_scope(
+                conversation_id, None if body.scope is None else set(body.scope)
+            )
+        return _conversation(conversations.get(conversation_id))
+
+    @r.delete("/conversations/{conversation_id}", status_code=204)
+    def delete_conversation(conversation_id: str) -> Response:
+        conversations.delete(conversation_id)
+        return Response(status_code=204)
+
+    @r.post("/conversations/{conversation_id}/ask")
+    def ask(conversation_id: str, body: Ask) -> StreamingResponse:
+        events = assistant.ask(conversation_id, body.question, body.mode)  # 404 raised here
+        return StreamingResponse(
+            _sse(events),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    return r

@@ -6,7 +6,7 @@ from localrag.config import Config
 
 
 def test_health_reports_ok_and_version(tmp_path):
-    client = TestClient(create_app(Config(data_dir=tmp_path)))
+    client = TestClient(create_app(Config(data_dir=tmp_path)), base_url="http://127.0.0.1:8765")
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json() == {"status": "ok", "version": __version__}

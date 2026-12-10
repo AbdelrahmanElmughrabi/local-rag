@@ -35,6 +35,8 @@ class Config(BaseModel):
     ollama_url: str = "http://127.0.0.1:11434"
     chat_model: str = "llama3.2"
     embed_model: str = "qwen3-embedding:0.6b"
+    not_found_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    top_k: int = Field(default=8, ge=1, le=50)
 
     @field_validator("host")
     @classmethod

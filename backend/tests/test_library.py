@@ -81,7 +81,7 @@ def test_remove_vault_drops_its_notes(env):
 # --- sync ----------------------------------------------------------------------
 
 
-def test_first_sync_adds_markdown_notes_only(env):
+def test_first_sync_adds_loadable_notes_only(env):
     lib, index, tmp = env
     root = make_vault(
         tmp / "V",
@@ -89,16 +89,16 @@ def test_first_sync_adds_markdown_notes_only(env):
             "a.md": "# A\ntomatoes",
             "sub/b.md": "basil",
             "image.png": "not text",
-            "notes.txt": "not markdown",
+            "notes.txt": "plain text note",
         },
     )
     v = lib.add_vault(root)
     r = lib.sync(v.id)
-    assert sorted(r.added) == ["a.md", "sub/b.md"]
+    assert sorted(r.added) == ["a.md", "notes.txt", "sub/b.md"]
     assert r.updated == [] and r.removed == [] and r.errors == []
-    assert set(index.note_hashes(v.id)) == {"a.md", "sub/b.md"}
+    assert set(index.note_hashes(v.id)) == {"a.md", "notes.txt", "sub/b.md"}
     info = lib.vaults()[0]
-    assert info.note_count == 2 and info.last_sync is not None
+    assert info.note_count == 3 and info.last_sync is not None
 
 
 def test_skip_rules(env):
@@ -328,3 +328,41 @@ def test_sync_progress_clears_on_llm_error_abort(tmp_path):
     assert report.added == ["a.md"] and len(report.errors) == 1
     assert seen == [{"done": 0, "total": 2}, {"done": 1, "total": 2}]
     assert lib.progress(v.id) is None
+
+
+def test_sync_indexes_md_pdf_txt_and_reports_scanned_pdf_once(env):
+    from test_loaders import make_pdf
+
+    lib, index, tmp = env
+    root = make_vault(
+        tmp / "V",
+        {
+            "note.md": "# Note\nmarkdown tomatoes",
+            "plain.txt": "plain text basil",
+            ".trash/ignored.pdf": "ignored",
+            "Templates/template.txt": "ignored",
+        },
+        templates="Templates",
+    )
+    (root / "paper.pdf").write_bytes(make_pdf(["pdf oregano"], title="Herb Paper"))
+    (root / "UPPER.PDF").write_bytes(make_pdf(["upper case rosemary"]))
+    (root / "scanned.pdf").write_bytes(make_pdf([""]))
+
+    v = lib.add_vault(root)
+    r1 = lib.sync(v.id)
+    assert sorted(r1.added) == ["UPPER.PDF", "note.md", "paper.pdf", "plain.txt", "scanned.pdf"]
+    assert [p for p, _ in r1.errors] == ["scanned.pdf"]
+    assert "no text layer" in r1.errors[0][1]
+    assert set(index.note_hashes(v.id)) == {
+        "UPPER.PDF",
+        "note.md",
+        "paper.pdf",
+        "plain.txt",
+        "scanned.pdf",
+    }
+
+    # Second sync skips everything quietly, including the scanned PDF
+    r2 = lib.sync(v.id)
+    assert r2.added == [] and r2.updated == [] and r2.removed == []
+    assert r2.unchanged == 5
+    assert r2.errors == []

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from localrag.index import Index, IndexNeedsRebuild
 from localrag.llm import LLMError
-from localrag.notes import parse_note
+from localrag.loaders import LOADABLE_SUFFIXES, LoaderError, load_note
 from localrag.sqlite import connect
 
 ALWAYS_SKIP_DIRS = {".obsidian", ".trash", ".git"}
@@ -200,8 +200,10 @@ class Library:
                     if known.get(rel) == digest:
                         report.unchanged += 1
                         continue
-                    parsed = parse_note(raw.decode("utf-8", errors="replace"), rel)
+                    parsed = load_note(raw, rel)
                     self._index.put_note(vault_id, rel, digest, parsed)
+                    if parsed.warning:
+                        report.errors.append((rel, parsed.warning))
                     (report.updated if rel in known else report.added).append(rel)
                 except IndexNeedsRebuild:
                     raise  # systemic: stop, the user has to rebuild first
@@ -211,6 +213,8 @@ class Library:
                     report.errors.append((rel, str(e)))
                     aborted = True
                     break
+                except LoaderError as e:
+                    report.errors.append((rel, str(e)))
                 except Exception as e:
                     report.errors.append((rel, _readable(e)))
                 finally:
@@ -250,7 +254,7 @@ class Library:
                 keep.append(d)
             dirnames[:] = keep
             for name in sorted(filenames):
-                if name.lower().endswith(".md"):
+                if name.lower().endswith(LOADABLE_SUFFIXES):
                     file = current / name
                     yield file.relative_to(root).as_posix(), file
 

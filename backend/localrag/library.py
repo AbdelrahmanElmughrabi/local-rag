@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -67,6 +68,8 @@ class Library:
         data_dir.mkdir(parents=True, exist_ok=True)
         self._db_path = data_dir / "library.db"
         self._index = index
+        self._locks_guard = threading.Lock()
+        self._sync_locks: dict[str, threading.Lock] = {}
         with self._db() as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS vaults ("
@@ -76,6 +79,14 @@ class Library:
 
     def _db(self):
         return connect(self._db_path)
+
+    def _vault_lock(self, vault_id: str) -> threading.Lock:
+        with self._locks_guard:
+            lock = self._sync_locks.get(vault_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._sync_locks[vault_id] = lock
+            return lock
 
     # --- registry ---------------------------------------------------------------
 
@@ -98,10 +109,11 @@ class Library:
         return self._get(vault_id)
 
     def remove_vault(self, vault_id: str) -> None:
-        self._get(vault_id)
-        self._index.remove_vault(vault_id)
-        with self._db() as db:
-            db.execute("DELETE FROM vaults WHERE id = ?", (vault_id,))
+        with self._vault_lock(vault_id):
+            self._get(vault_id)
+            self._index.remove_vault(vault_id)
+            with self._db() as db:
+                db.execute("DELETE FROM vaults WHERE id = ?", (vault_id,))
 
     def vaults(self) -> list[Vault]:
         with self._db() as db:
@@ -142,6 +154,10 @@ class Library:
         return reports
 
     def sync(self, vault_id: str) -> SyncReport:
+        with self._vault_lock(vault_id):
+            return self._sync_locked(vault_id)
+
+    def _sync_locked(self, vault_id: str) -> SyncReport:
         vault = self._get(vault_id)
         root = Path(vault.path)
         if not (root / ".obsidian").is_dir():
@@ -154,6 +170,7 @@ class Library:
         report = SyncReport(vault_id=vault_id)
         known = self._index.note_hashes(vault_id)
         seen: set[str] = set()
+        aborted = False
 
         for rel, file in self._note_files(root):
             seen.add(rel)
@@ -166,19 +183,27 @@ class Library:
                 parsed = parse_note(raw.decode("utf-8", errors="replace"), rel)
                 self._index.put_note(vault_id, rel, digest, parsed)
                 (report.updated if rel in known else report.added).append(rel)
-            except (LLMError, IndexNeedsRebuild):
-                raise  # systemic: stop, the user has to fix something first
+            except IndexNeedsRebuild:
+                raise  # systemic: stop, the user has to rebuild first
+            except LLMError as e:
+                if not report.added and not report.updated:
+                    raise  # model down from the start: abort so caller sees 503
+                report.errors.append((rel, str(e)))
+                aborted = True
+                break
             except Exception as e:
                 report.errors.append((rel, _readable(e)))
 
-        for rel in sorted(set(known) - seen):
-            self._index.remove_note(vault_id, rel)
-            report.removed.append(rel)
+        if not aborted:
+            for rel in sorted(set(known) - seen):
+                self._index.remove_note(vault_id, rel)
+                report.removed.append(rel)
 
         if report.added or report.updated or report.removed:
             self._index.optimize()
-        with self._db() as db:
-            db.execute("UPDATE vaults SET last_sync = ? WHERE id = ?", (_now(), vault_id))
+        if not aborted:
+            with self._db() as db:
+                db.execute("UPDATE vaults SET last_sync = ? WHERE id = ?", (_now(), vault_id))
         report.seconds = round(time.monotonic() - started, 2)
         return report
 

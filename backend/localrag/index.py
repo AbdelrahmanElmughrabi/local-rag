@@ -92,8 +92,8 @@ class Index:
         meta = json.loads(self._meta_path.read_text("utf-8")) if self._meta_path.exists() else {}
         self._built_with: str | None = meta.get("embed_model")
         self._fts_ready = False
-        # One writer at a time: sync, rebuild and the first keyword search can overlap in
-        # FastAPI's threadpool. Reads (search) don't take it, except to build the FTS index.
+        self._generation = 0
+        # Serialises LanceDB table access (writes, reset, reads); slow embed() runs outside it.
         self._write_lock = threading.RLock()
 
     # --- state ---------------------------------------------------------------
@@ -114,6 +114,7 @@ class Index:
         self._meta_path.unlink(missing_ok=True)
         self._built_with = None
         self._fts_ready = False
+        self._generation += 1
 
     def check_model(self) -> None:
         """Raise IndexNeedsRebuild if the index was built with another embedding model."""
@@ -228,21 +229,23 @@ class Index:
     # --- reads -----------------------------------------------------------------
 
     def note_count(self, vault_id: str) -> int:
-        return self._notes().count_rows(f"vault_id = {_q(vault_id)}")
+        with self._write_lock:
+            return self._notes().count_rows(f"vault_id = {_q(vault_id)}")
 
     def note_hashes(self, vault_id: str) -> dict[str, str]:
-        notes = self._notes()
-        n = notes.count_rows()
-        if not n:
-            return {}
-        rows = (
-            notes.search()
-            .where(f"vault_id = {_q(vault_id)}")
-            .select(["path", "content_hash"])
-            .limit(n)
-            .to_list()
-        )
-        return {r["path"]: r["content_hash"] for r in rows}
+        with self._write_lock:
+            notes = self._notes()
+            n = notes.count_rows()
+            if not n:
+                return {}
+            rows = (
+                notes.search()
+                .where(f"vault_id = {_q(vault_id)}")
+                .select(["path", "content_hash"])
+                .limit(n)
+                .to_list()
+            )
+            return {r["path"]: r["content_hash"] for r in rows}
 
     def search(
         self, text: str, scope: set[str], limit: int = 8, per_note: int | None = None
@@ -254,17 +257,36 @@ class Index:
         empty are filled with the best skipped Chunks, so the result size doesn't shrink.
         """
         self.check_model()
-        chunks = self._chunks()
-        if not scope or chunks is None or not chunks.count_rows():
+        if not scope:
             return []
+        with self._write_lock:
+            gen = self._generation
+            chunks = self._chunks()
+            if chunks is None or not chunks.count_rows():
+                return []
         where = f"vault_id IN ({', '.join(_q(v) for v in sorted(scope))})"
         n = limit * CANDIDATES_PER_METHOD
         query_vec = self._embedder.embed([text])[0]
 
-        by_vector = (
-            chunks.search(query_vec).distance_type("cosine").where(where, prefilter=True).limit(n)
-        ).to_list()
-        by_keyword = self._keyword_search(chunks, text, where, n)
+        with self._write_lock:
+            self.check_model()
+            if self._generation != gen:
+                raise IndexNeedsRebuild("The index was rebuilt while searching. Try again.")
+            chunks = self._chunks()
+            if chunks is None or not chunks.count_rows():
+                return []
+            try:
+                by_vector = (
+                    chunks.search(query_vec)
+                    .distance_type("cosine")
+                    .where(where, prefilter=True)
+                    .limit(n)
+                ).to_list()
+            except Exception as e:
+                raise IndexNeedsRebuild(
+                    "The index is being rebuilt or unavailable. Try again."
+                ) from e
+            by_keyword = self._keyword_search(chunks, text, where, n)
 
         rows: dict[tuple, dict] = {}
         fused: dict[tuple, float] = {}

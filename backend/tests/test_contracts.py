@@ -53,7 +53,7 @@ def assert_shape(actual: Any, expected: Any, path: str = "$") -> None:
             return
         assert len(actual) > 0, f"{path}: expected non-empty list"
         if len(actual) == len(expected):
-            for i, (a, e) in enumerate(zip(actual, expected)):
+            for i, (a, e) in enumerate(zip(actual, expected, strict=True)):
                 assert_shape(a, e, f"{path}[{i}]")
         else:
             for i, a in enumerate(actual):
@@ -116,7 +116,8 @@ def call_contract(
         kwargs["json"] = spec["request"]
     res = client.request(spec["method"], url, **kwargs)
     assert res.status_code == spec["status"], (
-        f"{name} ({spec['method']} {url}): expected {spec['status']}, got {res.status_code}: {res.text}"
+        f"{name} ({spec['method']} {url}): expected {spec['status']}, "
+        f"got {res.status_code}: {res.text}"
     )
     if spec["response"] is None:
         assert res.content == b""
@@ -206,7 +207,7 @@ def test_ask_stream_not_found_contract(tmp_path: Path) -> None:
     actual = parse_sse(res.text)
     expected = ASK_STREAM["sequences"]["not_found"]
     assert [n for n, _ in actual] == [e["event"] for e in expected]
-    for i, ((name, payload), exp) in enumerate(zip(actual, expected)):
+    for i, ((name, payload), exp) in enumerate(zip(actual, expected, strict=True)):
         assert_shape(payload, exp["data"], path=f"not_found[{i}]({name})")
 
 
@@ -223,5 +224,5 @@ def test_ask_stream_error_contract(tmp_path: Path) -> None:
     actual = parse_sse(res.text)
     expected = ASK_STREAM["sequences"]["error"]
     assert [n for n, _ in actual] == [e["event"] for e in expected]
-    for i, ((name, payload), exp) in enumerate(zip(actual, expected)):
+    for i, ((name, payload), exp) in enumerate(zip(actual, expected, strict=True)):
         assert_shape(payload, exp["data"], path=f"error[{i}]({name})")

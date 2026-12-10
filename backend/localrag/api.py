@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, StringConstraints
 
@@ -15,7 +15,7 @@ from localrag import __version__
 from localrag.assistant import Assistant, Citations, Done, Error, NotFound, Token
 from localrag.conversations import Conversation, Conversations
 from localrag.index import Index
-from localrag.library import Library
+from localrag.library import Library, VaultNotFound
 
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -123,6 +123,24 @@ def build_router(
     def rebuild_index() -> list[dict]:
         index.reset()
         return [asdict(rep) for rep in library.sync_all()]
+
+    # --- search ---------------------------------------------------------------------
+
+    @r.get("/search")
+    def search(
+        q: Annotated[NonEmpty, Query()],
+        vault_id: str | None = None,
+        limit: Annotated[int, Query(ge=1, le=50)] = 8,
+    ) -> list[dict]:
+        all_ids = library.vault_ids()
+        vid = (vault_id or "").strip() or None
+        if vid is not None:
+            if vid not in all_ids:
+                raise VaultNotFound(f"No vault with id '{vid}'.")
+            scope = {vid}
+        else:
+            scope = all_ids
+        return [asdict(h) for h in index.search(q, scope, limit=limit)]
 
     # --- conversations --------------------------------------------------------------
 

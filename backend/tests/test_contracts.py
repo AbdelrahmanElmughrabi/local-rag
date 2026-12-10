@@ -41,9 +41,7 @@ def assert_shape(actual: Any, expected: Any, path: str = "$") -> None:
         return
     if isinstance(expected, dict):
         assert isinstance(actual, dict), f"{path}: expected dict, got {type(actual).__name__}"
-        assert set(actual) == set(expected), (
-            f"{path}: keys {sorted(actual)} != {sorted(expected)}"
-        )
+        assert set(actual) == set(expected), f"{path}: keys {sorted(actual)} != {sorted(expected)}"
         for key in expected:
             assert_shape(actual[key], expected[key], f"{path}.{key}")
         return
@@ -144,6 +142,7 @@ def test_all_rest_contracts(tmp_path: Path) -> None:
     # Bodyless action POSTs must succeed without 415
     run("sync_vault", params={"vault_id": vid})
     run("list_vaults")
+    run("search")
     run("sync_all")
     run("rebuild_index")
 

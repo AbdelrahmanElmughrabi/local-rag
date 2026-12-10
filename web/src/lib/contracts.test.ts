@@ -62,6 +62,7 @@ describe("REST route contracts", () => {
     { name: "sync_vault", expectedPath: "/api/vaults/v1/sync", invoke: (api) => api.syncVault("v1") },
     { name: "sync_all", expectedPath: "/api/vaults/sync", invoke: (api) => api.syncAll() },
     { name: "rebuild_index", expectedPath: "/api/index/rebuild", invoke: (api) => api.rebuildIndex() },
+    { name: "search", expectedPath: "/api/search?q=Tomatoes&limit=8", invoke: (api) => api.search("Tomatoes") },
     { name: "remove_vault", expectedPath: "/api/vaults/v1", invoke: (api) => api.removeVault("v1") },
     { name: "create_conversation", expectedPath: "/api/conversations", invoke: (api) => api.createConversation(null) },
     { name: "list_conversations", expectedPath: "/api/conversations", invoke: (api) => api.conversations() },

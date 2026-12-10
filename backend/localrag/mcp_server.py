@@ -1,0 +1,315 @@
+"""Read-only MCP server over stdio, backed by the running Local RAG HTTP API.
+
+Run with: `uv run python -m localrag.mcp_server`
+
+Never opens the Index or SQLite directly; all calls go through the local HTTP API
+(configured by `host` / `port` in config, default `127.0.0.1:8765`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import http.client
+import json
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from localrag.config import Config, ConfigError, load_config
+
+NOT_RUNNING_MESSAGE = "Local RAG isn't running; start it with start.cmd"
+REQUEST_TIMEOUT_S = 30.0
+ASK_TIMEOUT_S = 300.0
+SNIPPET_MAX_CHARS = 300
+
+# (method, path, json_body_or_none, headers, timeout) -> (status_code, response_text)
+Transport = Callable[[str, str, dict[str, Any] | None, dict[str, str], float], tuple[int, str]]
+
+_READ_ONLY = ToolAnnotations(
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
+)
+
+
+def base_url_from_config(config: Config) -> str:
+    host = f"[{config.host}]" if ":" in config.host else config.host
+    return f"http://{host}:{config.port}"
+
+
+def _urllib_transport(base_url: str) -> Transport:
+    base = base_url.rstrip("/")
+
+    def send(
+        method: str,
+        path: str,
+        body: dict[str, Any] | None,
+        headers: dict[str, str],
+        timeout: float,
+    ) -> tuple[int, str]:
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.status, resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read().decode("utf-8", errors="replace")
+        except (
+            urllib.error.URLError,
+            ConnectionError,
+            TimeoutError,
+            http.client.HTTPException,
+            OSError,
+        ) as e:
+            raise ToolError(NOT_RUNNING_MESSAGE) from e
+
+    return send
+
+
+def _error_message(status: int, body: str) -> str:
+    try:
+        parsed = json.loads(body)
+        if isinstance(parsed, dict):
+            if isinstance(parsed.get("message"), str) and parsed["message"]:
+                return parsed["message"]
+            detail = parsed.get("detail")
+            if isinstance(detail, list) and detail:
+                return "; ".join(
+                    str(item.get("msg", item)) for item in detail if isinstance(item, dict)
+                )
+            if isinstance(detail, str) and detail:
+                return detail
+    except ValueError:
+        pass
+    return f"Local RAG returned HTTP {status}."
+
+
+def _snippet(text: str, max_chars: int = SNIPPET_MAX_CHARS) -> str:
+    compact = " ".join(text.split())
+    if len(compact) <= max_chars:
+        return compact
+    return compact[: max_chars - 1].rstrip() + "…"
+
+
+def _parse_sse(text: str) -> list[tuple[str, dict[str, Any]]]:
+    events: list[tuple[str, dict[str, Any]]] = []
+    event_name = ""
+    data_lines: list[str] = []
+
+    def flush() -> None:
+        nonlocal event_name, data_lines
+        if event_name and data_lines:
+            raw = "\n".join(data_lines)
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                payload = {}
+            if isinstance(payload, dict):
+                events.append((event_name, payload))
+        event_name = ""
+        data_lines = []
+
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if line == "":
+            flush()
+        elif line.startswith("event:"):
+            event_name = line[6:].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[5:].lstrip())
+    flush()
+    return events
+
+
+class LocalRagClient:
+    """Thin HTTP client for the running Local RAG backend."""
+
+    def __init__(self, base_url: str, transport: Transport | None = None):
+        self._base_url = base_url.rstrip("/")
+        self._host_header = urllib.parse.urlsplit(self._base_url).netloc
+        self._transport = transport or _urllib_transport(self._base_url)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        timeout: float = REQUEST_TIMEOUT_S,
+    ) -> tuple[int, str]:
+        headers: dict[str, str] = {"Host": self._host_header}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            status, text = self._transport(method, path, body, headers, timeout)
+        except ToolError:
+            raise
+        except (ConnectionError, TimeoutError, OSError) as e:
+            raise ToolError(NOT_RUNNING_MESSAGE) from e
+        if status >= 400:
+            raise ToolError(_error_message(status, text))
+        return status, text
+
+    def _json(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        timeout: float = REQUEST_TIMEOUT_S,
+    ) -> Any:
+        _, text = self._request(method, path, body, timeout=timeout)
+        try:
+            return json.loads(text)
+        except ValueError as e:
+            raise ToolError("Local RAG returned invalid JSON.") from e
+
+    def list_vaults(self) -> list[dict[str, Any]]:
+        vaults = self._json("GET", "/api/vaults")
+        return [
+            {
+                "id": v["id"],
+                "name": v["name"],
+                "note_count": v["note_count"],
+                "last_sync": v["last_sync"],
+            }
+            for v in vaults
+        ]
+
+    def search_notes(
+        self, query: str, vault_id: str | None = None, limit: int = 8
+    ) -> list[dict[str, Any]]:
+        q = query.strip()
+        if not q:
+            raise ToolError("Query must not be empty.")
+        if limit < 1 or limit > 50:
+            raise ToolError("limit must be between 1 and 50.")
+        params: dict[str, str] = {"q": q, "limit": str(limit)}
+        if vault_id is not None and vault_id.strip():
+            params["vault_id"] = vault_id.strip()
+        hits = self._json("GET", f"/api/search?{urllib.parse.urlencode(params)}")
+        return [
+            {
+                "vault_id": h["vault_id"],
+                "title": h["title"],
+                "path": h["path"],
+                "heading": " > ".join(h.get("heading_path") or []),
+                "score": round(float(h["score"]), 4),
+                "snippet": _snippet(h.get("text", "")),
+            }
+            for h in hits
+        ]
+
+    def ask(self, question: str, vault_id: str | None = None) -> dict[str, Any]:
+        q = question.strip()
+        if not q:
+            raise ToolError("Question must not be empty.")
+        vid = vault_id.strip() if vault_id else None
+        scope = [vid] if vid else None
+        # Use a temporary Conversation and delete it afterwards so MCP asks don't clutter the UI.
+        conv = self._json("POST", "/api/conversations", {"scope": scope})
+        conv_id = conv["id"]
+        try:
+            _, raw_sse = self._request(
+                "POST",
+                f"/api/conversations/{urllib.parse.quote(conv_id, safe='')}/ask",
+                {"question": q, "mode": "grounded"},
+                timeout=ASK_TIMEOUT_S,
+            )
+        finally:
+            with contextlib.suppress(ToolError):
+                self._request(
+                    "DELETE",
+                    f"/api/conversations/{urllib.parse.quote(conv_id, safe='')}",
+                )
+
+        tokens: list[str] = []
+        raw_citations: list[dict[str, Any]] = []
+        not_found = False
+        finished = False
+
+        for name, payload in _parse_sse(raw_sse):
+            if name == "token":
+                tokens.append(str(payload.get("text", "")))
+            elif name == "citations":
+                raw_citations = list(payload.get("citations") or [])
+            elif name == "not_found":
+                not_found = True
+            elif name == "error":
+                raise ToolError(str(payload.get("message") or "Ask failed."))
+            elif name == "done":
+                finished = True
+
+        if not finished:
+            raise ToolError("The answer stream stopped early.")
+
+        if not_found:
+            return {"answer": "Not found in your notes.", "not_found": True, "citations": []}
+
+        citations = [
+            {
+                "number": c["number"],
+                "title": c["title"],
+                "path": c["path"],
+                "heading": " > ".join(c.get("heading_path") or []),
+            }
+            for c in raw_citations
+        ]
+        return {
+            "answer": "".join(tokens).strip(),
+            "not_found": False,
+            "citations": citations,
+        }
+
+
+def create_mcp_server(
+    base_url: str | None = None, *, client: LocalRagClient | None = None
+) -> MCPServer:
+    """Build the read-only Local RAG MCP server."""
+    rag = client or LocalRagClient(base_url or base_url_from_config(Config()))
+    server = MCPServer(
+        "local-rag",
+        instructions="Read-only access to the user's local Obsidian vaults via Local RAG.",
+    )
+
+    @server.tool(annotations=_READ_ONLY)
+    def list_vaults() -> list[dict[str, Any]]:
+        """List registered vaults with id, name, note count, and last sync timestamp."""
+        return rag.list_vaults()
+
+    @server.tool(annotations=_READ_ONLY)
+    def search_notes(
+        query: str, vault_id: str | None = None, limit: int = 8
+    ) -> list[dict[str, Any]]:
+        """Search indexed notes using hybrid keyword + vector search."""
+        return rag.search_notes(query, vault_id=vault_id, limit=limit)
+
+    @server.tool(annotations=_READ_ONLY)
+    def ask(question: str, vault_id: str | None = None) -> dict[str, Any]:
+        """Ask a grounded question over your notes and return the answer with citations."""
+        return rag.ask(question, vault_id=vault_id)
+
+    return server
+
+
+def main() -> int:
+    try:
+        config = load_config()
+    except ConfigError as e:
+        print(f"Config error: {e}", file=sys.stderr)
+        return 2
+    server = create_mcp_server(base_url_from_config(config))
+    server.run(transport="stdio")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

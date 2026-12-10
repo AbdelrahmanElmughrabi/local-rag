@@ -1,9 +1,10 @@
 import pytest
 
-from localrag.index import Index, IndexNeedsRebuild
-from localrag.llm import LLMUnavailable
+from localrag.embed_cache import EmbedCache, text_hash
+from localrag.index import Index, IndexNeedsRebuild, _embed_text
+from localrag.llm import LLMError, LLMUnavailable
 from localrag.llm.fake import FakeEmbedder
-from localrag.notes import parse_note
+from localrag.notes import Chunk, ParsedNote, parse_note
 
 GARDEN = """# Garden
 ## Tomatoes
@@ -192,3 +193,129 @@ def test_per_note_cap_keeps_rank_order(index):
     positions = [order.index((h.path, h.text)) for h in capped]
     assert positions == sorted(positions)
     assert {h.path for h in capped[:2]} == {"Solar.md", "Pump.md"}
+
+
+class CountingEmbedder:
+    def __init__(self, inner: FakeEmbedder | None = None):
+        self._inner = inner or FakeEmbedder()
+        self.name = self._inner.name
+        self.calls: list[list[str]] = []
+
+    @property
+    def total_embedded(self) -> int:
+        return sum(len(batch) for batch in self.calls)
+
+    def embed(self, texts):
+        batch = list(texts)
+        self.calls.append(batch)
+        return self._inner.embed(batch)
+
+
+def test_put_note_twice_uses_cache(tmp_path):
+    embedder = CountingEmbedder()
+    idx = Index(tmp_path / "idx", embedder)
+    put(idx, "v1", "Garden.md", GARDEN)
+    first_count = embedder.total_embedded
+    assert first_count == 2
+
+    put(idx, "v1", "Garden.md", GARDEN)
+    assert embedder.total_embedded == first_count
+
+
+def test_edit_one_chunk_embeds_only_changed_chunk(tmp_path):
+    embedder = CountingEmbedder()
+    idx = Index(tmp_path / "idx", embedder)
+    note_v1 = (
+        "# Guide\n"
+        "## One\nFirst chunk body with plenty of detail so it stays its own separate chunk.\n"
+        "## Two\nSecond chunk body with plenty of detail so it stays its own separate chunk.\n"
+        "## Three\nThird chunk body with plenty of detail so it stays its own separate chunk.\n"
+    )
+    note_v2 = (
+        "# Guide\n"
+        "## One\nFirst chunk body with plenty of detail so it stays its own separate chunk.\n"
+        "## Two\nUpdated second chunk body with plenty of detail so it stays its own chunk.\n"
+        "## Three\nThird chunk body with plenty of detail so it stays its own separate chunk.\n"
+    )
+    put(idx, "v1", "Guide.md", note_v1, h="v1")
+    assert embedder.total_embedded == 3
+    embedder.calls.clear()
+
+    put(idx, "v1", "Guide.md", note_v2, h="v2")
+    assert embedder.total_embedded == 1
+    assert len(embedder.calls) == 1
+    assert "Updated second chunk body" in embedder.calls[0][0]
+
+
+def test_reset_keeps_cache_and_search_works(tmp_path):
+    embedder = CountingEmbedder()
+    idx = Index(tmp_path / "idx", embedder)
+    put(idx, "v1", "Garden.md", GARDEN)
+    assert embedder.total_embedded == 2
+    embedder.calls.clear()
+
+    idx.reset()
+    put(idx, "v1", "Garden.md", GARDEN)
+    assert embedder.total_embedded == 0
+    assert idx.search("tomatoes full sun", {"v1"})[0].path == "Garden.md"
+    assert embedder.total_embedded == 1  # search query stays uncached
+
+
+def test_embedder_llm_error_leaves_note_untouched_and_caches_nothing(tmp_path):
+    class FailingEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            raise LLMError("boom")
+
+    idx_dir = tmp_path / "idx"
+    put(Index(idx_dir, FakeEmbedder()), "v1", "Garden.md", GARDEN, h="old")
+
+    new_note = parse_note("# New\nBrand new uncached text.", "Garden.md")
+    broken = Index(idx_dir, FailingEmbedder())
+    with pytest.raises(LLMError):
+        broken.put_note("v1", "Garden.md", "new", new_note)
+
+    fresh = Index(idx_dir, FakeEmbedder())
+    assert fresh.note_hashes("v1") == {"Garden.md": "old"}
+    assert fresh.search("tomatoes", {"v1"})[0].path == "Garden.md"
+
+    cache = EmbedCache(idx_dir / "embed_cache.db")
+    new_hashes = [text_hash(_embed_text(new_note.title, c)) for c in new_note.chunks]
+    assert cache.get_many("fake-embed", new_hashes) == {}
+
+
+def test_duplicate_chunk_text_in_one_note_embedded_once(tmp_path):
+    embedder = CountingEmbedder()
+    idx = Index(tmp_path / "idx", embedder)
+    dup_note = ParsedNote(
+        title="Dup",
+        chunks=[
+            Chunk(heading_path=["Sec"], text="Same text repeated.", ordinal=0),
+            Chunk(heading_path=["Sec"], text="Same text repeated.", ordinal=1),
+            Chunk(heading_path=["Other"], text="Different text.", ordinal=2),
+        ],
+    )
+    idx.put_note("v1", "Dup.md", "h1", dup_note)
+    assert len(embedder.calls) == 1
+    assert len(embedder.calls[0]) == 2
+
+
+def test_model_change_after_reset_prunes_old_model_rows(tmp_path):
+    idx_dir = tmp_path / "idx"
+    garden_parsed = parse_note(GARDEN, "Garden.md")
+    garden_hashes = [text_hash(_embed_text(garden_parsed.title, c)) for c in garden_parsed.chunks]
+
+    idx_a = Index(idx_dir, FakeEmbedder(name="model-a"))
+    idx_a.put_note("v1", "Garden.md", "h1", garden_parsed)
+    idx_a.reset()
+
+    cache = EmbedCache(idx_dir / "embed_cache.db")
+    assert len(cache.get_many("model-a", garden_hashes)) == 2
+
+    idx_b = Index(idx_dir, FakeEmbedder(name="model-b"))
+    assert len(cache.get_many("model-a", garden_hashes)) == 2  # not pruned until a Note is written
+
+    put(idx_b, "v1", "Taxes.md", TAXES)
+    assert cache.get_many("model-a", garden_hashes) == {}
+    taxes_parsed = parse_note(TAXES, "Taxes.md")
+    taxes_hashes = [text_hash(_embed_text(taxes_parsed.title, c)) for c in taxes_parsed.chunks]
+    assert len(cache.get_many("model-b", taxes_hashes)) == 1

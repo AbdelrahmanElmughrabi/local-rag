@@ -20,3 +20,4 @@ app_window = false         # open --app in a borderless Chromium/Edge window (se
 # "Find notes" mode (/find): this many best-matching Notes are each judged YES/NO by the chat
 # model, one short call per Note run one by one: more candidates find more but take longer.
 find_candidates = 20
+auto_sync_minutes = 10     # background Vault sync interval in minutes (0 = off)

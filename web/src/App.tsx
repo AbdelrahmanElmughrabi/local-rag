@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./lib/api";
 import type { Conversation, Models, Status, Vault } from "./lib/types";
 import { Sidebar } from "./components/Sidebar";
@@ -18,15 +18,30 @@ export default function App() {
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const lastAutoSyncRun = useRef<string | null | undefined>(undefined);
 
-  const refreshStatus = useCallback(async () => {
+  const refreshVaults = useCallback(async () => {
     try {
-      setStatus(await api.status());
-      setBackendError(null);
+      setVaults(await api.vaults());
     } catch (e) {
       setBackendError(errorText(e));
     }
   }, []);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const next = await api.status();
+      setStatus(next);
+      setBackendError(null);
+      const nextRun = next.auto_sync?.last_run ?? null;
+      if (lastAutoSyncRun.current !== undefined && nextRun !== null && nextRun !== lastAutoSyncRun.current) {
+        void refreshVaults();
+      }
+      lastAutoSyncRun.current = nextRun;
+    } catch (e) {
+      setBackendError(errorText(e));
+    }
+  }, [refreshVaults]);
 
   const refreshModels = useCallback(async () => {
     try {
@@ -40,14 +55,6 @@ export default function App() {
   const refreshConversations = useCallback(async () => {
     try {
       setConversations(await api.conversations());
-    } catch (e) {
-      setBackendError(errorText(e));
-    }
-  }, []);
-
-  const refreshVaults = useCallback(async () => {
-    try {
-      setVaults(await api.vaults());
     } catch (e) {
       setBackendError(errorText(e));
     }
@@ -145,6 +152,7 @@ export default function App() {
         {view.kind === "vaults" ? (
           <VaultsView
             vaults={vaults}
+            autoSync={status?.auto_sync}
             onChanged={async () => {
               await refreshVaults();
               await refreshStatus();

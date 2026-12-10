@@ -14,6 +14,7 @@ def test_missing_file_gives_defaults(tmp_path: Path):
     assert (cfg.chat_context, cfg.chat_temperature) == (8192, 0.0)
     assert (cfg.not_found_threshold, cfg.top_k, cfg.max_chunks_per_note) == (0.45, 8, 3)
     assert cfg.app_window is False
+    assert cfg.auto_sync_minutes == 10
 
 
 def test_file_overrides_defaults(tmp_path: Path):
@@ -64,3 +65,13 @@ def test_default_data_dir_on_linux(monkeypatch):
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", "/home/x/.local/share")
     assert default_data_dir() == Path("/home/x/.local/share/localrag")
+
+
+def test_auto_sync_minutes_zero_disables_and_negative_rejected(tmp_path: Path):
+    f = tmp_path / "config.toml"
+    f.write_text("auto_sync_minutes = 0\n", encoding="utf-8")
+    assert load_config(f).auto_sync_minutes == 0
+
+    f.write_text("auto_sync_minutes = -5\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="auto_sync_minutes"):
+        load_config(f)

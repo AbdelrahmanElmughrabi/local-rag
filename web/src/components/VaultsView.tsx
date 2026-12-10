@@ -1,14 +1,16 @@
 import { useState } from "react";
+import { formatAutoSync } from "../lib/answer";
 import { api } from "../lib/api";
-import type { SyncReport, Vault } from "../lib/types";
+import type { AutoSyncStatus, SyncReport, Vault } from "../lib/types";
 import { ErrorNote, errorText } from "./ErrorNote";
 
 interface Props {
   vaults: Vault[];
+  autoSync?: AutoSyncStatus;
   onChanged: () => Promise<void>;
 }
 
-export function VaultsView({ vaults, onChanged }: Props) {
+export function VaultsView({ vaults, autoSync, onChanged }: Props) {
   const [path, setPath] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set()); // vault ids being synced, or "all" / "add"
@@ -93,6 +95,12 @@ export function VaultsView({ vaults, onChanged }: Props) {
         )}
       </header>
       <div className="vaults-body">
+        {autoSync && (
+          <div className="auto-sync-note">
+            <p className="muted small">{formatAutoSync(autoSync)}</p>
+            {autoSync.last_error && <ErrorNote message={`Auto-sync error: ${autoSync.last_error}`} />}
+          </div>
+        )}
         <form
           className="add-vault"
           onSubmit={(e) => {

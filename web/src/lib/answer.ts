@@ -1,6 +1,6 @@
 // Pure helpers for showing Answers, Citations and backend status.
 
-import type { Citation, Message, Status, ToggleMode } from "./types";
+import type { AutoSyncStatus, Citation, Message, Status, ToggleMode } from "./types";
 
 export type Segment = { kind: "text"; text: string } | { kind: "cite"; number: number; citation?: Citation };
 
@@ -134,4 +134,16 @@ export function statusProblems(s: Status): Problem[] {
 export function commandIn(message: string): string | undefined {
   const m = message.match(/Run:\s*(.+?)\s*$/);
   return m ? m[1] : undefined;
+}
+
+/** One-line summary for the Vaults page: "Auto-sync every N min · last run HH:MM" or "Auto-sync off". */
+export function formatAutoSync(autoSync: AutoSyncStatus): string {
+  if (!autoSync.enabled) return "Auto-sync off";
+  const base = `Auto-sync every ${autoSync.interval_minutes} min`;
+  if (!autoSync.last_run) return base;
+  const d = new Date(autoSync.last_run);
+  if (Number.isNaN(d.getTime())) return base;
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${base} · last run ${hh}:${mm}`;
 }

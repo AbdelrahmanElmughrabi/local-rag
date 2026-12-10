@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from localrag import __version__
 from localrag.api import build_router
 from localrag.assistant import Assistant
+from localrag.autosync import AutoSync
 from localrag.config import Config, load_settings, save_settings
 from localrag.conversations import ConversationNotFound, Conversations
 from localrag.index import Index, IndexNeedsRebuild
@@ -86,6 +87,7 @@ def create_app(
 
     index = Index(config.data_dir / "index", embedder)
     library = Library(config.data_dir, index)
+    auto_sync = AutoSync(library.sync_all, config.auto_sync_minutes)
     conversations = Conversations(config.data_dir)
     assistant = Assistant(
         index,
@@ -135,6 +137,7 @@ def create_app(
             "chat_context": config.chat_context,
             "chat_temperature": config.chat_temperature,
             "embed_model": embedder.name,
+            "auto_sync": auto_sync.status(),
         }
         if not using_ollama:
             return {**info, "ollama": {"reachable": None, "models": []}}
@@ -144,8 +147,17 @@ def create_app(
         except LLMError:
             return {**info, "ollama": {"reachable": False, "models": []}}
 
-    app = FastAPI(title="Local RAG", version=__version__)
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        auto_sync.start()
+        try:
+            yield
+        finally:
+            auto_sync.stop()
+
+    app = FastAPI(title="Local RAG", version=__version__, lifespan=lifespan)
     app.state.config = config
+    app.state.auto_sync = auto_sync
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):

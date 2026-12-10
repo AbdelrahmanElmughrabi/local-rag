@@ -299,3 +299,45 @@ def test_bodyless_action_posts_are_allowed(synced):
     assert client.post(f"/api/vaults/{v['id']}/sync").status_code == 200
     r = client.post(f"/api/vaults/{v['id']}/sync", headers={"origin": "https://evil.example.com"})
     assert r.status_code == 403
+
+
+# --- search ------------------------------------------------------------------------
+
+
+def test_search_returns_hits_and_filters_by_vault(synced):
+    client, v1 = synced
+    v2_root = client.tmp / "V2"
+    (v2_root / ".obsidian").mkdir(parents=True)
+    (v2_root / "Cooking.md").write_text(
+        "# Cooking\n## Soup\nTomato soup simmers for twenty minutes.\n", encoding="utf-8"
+    )
+    v2 = client.post("/api/vaults", json={"path": str(v2_root)}).json()
+    client.post(f"/api/vaults/{v2['id']}/sync", json={})
+
+    all_hits = client.get("/api/search", params={"q": "tomatoes", "limit": 5}).json()
+    assert len(all_hits) >= 1
+    assert {"vault_id", "path", "title", "heading_path", "text", "score"} <= set(all_hits[0])
+
+    v1_hits = client.get("/api/search", params={"q": "tomatoes", "vault_id": v1["id"]}).json()
+    assert v1_hits and all(h["vault_id"] == v1["id"] for h in v1_hits)
+
+    v2_hits = client.get("/api/search", params={"q": "soup", "vault_id": v2["id"]}).json()
+    assert v2_hits and all(h["vault_id"] == v2["id"] for h in v2_hits)
+
+
+def test_search_validation_and_guards(synced):
+    client, _ = synced
+    assert client.get("/api/search", params={"q": "   "}).status_code == 422
+    assert client.get("/api/search", params={"q": "sun", "limit": 0}).status_code == 422
+    assert client.get("/api/search", params={"q": "sun", "vault_id": "nope"}).status_code == 404
+    assert (
+        client.get(
+            "/api/search", params={"q": "sun"}, headers={"host": "evil.example.com"}
+        ).status_code
+        == 403
+    )
+
+
+def test_search_empty_when_no_vaults(client):
+    r = client.get("/api/search", params={"q": "sun"})
+    assert r.status_code == 200 and r.json() == []

@@ -246,5 +246,22 @@
     "response": {
       "chat_model": "fake-chat"
     }
+  },
+  "search": {
+    "method": "GET",
+    "path": "/api/search?q=Tomatoes&limit=8",
+    "status": 200,
+    "response": [
+      {
+        "vault_id": "v1",
+        "path": "Note1.md",
+        "title": "Note1",
+        "heading_path": [
+          "Note1"
+        ],
+        "text": "Tomatoes need full sun and deep watering (tip 1).",
+        "score": 0.9
+      }
+    ]
   }
 }

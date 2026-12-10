@@ -43,6 +43,22 @@ uv run python -m localrag                     # backend only, at http://127.0.0.
 ## Configuration
 Optional. Copy `config.example.toml` to `%LOCALAPPDATA%\LocalRAG\config.toml` (or set `LOCALRAG_CONFIG`) and change what you need. Your data (index, conversations) is stored in `%LOCALAPPDATA%\LocalRAG`, never in your vaults.
 
+## Use from other AI tools (MCP)
+While Local RAG is running (`start.cmd`), other local AI clients (desktop chat apps, coding agents) can search and ask your vaults read-only over MCP (stdio). Add this entry to your client's MCP config, replacing `/path/to/local-rag/backend` with your clone's `backend` folder:
+
+```json
+{
+  "mcpServers": {
+    "local-rag": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/local-rag/backend", "run", "python", "-m", "localrag.mcp_server"]
+    }
+  }
+}
+```
+
+Exposed tools (read-only): `list_vaults`, `search_notes`, `ask`.
+
 ## Development
 ```
 cd backend

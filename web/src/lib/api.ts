@@ -10,6 +10,7 @@ import type {
   ErrorKind,
   Mode,
   Models,
+  SearchHit,
   Status,
   SyncReport,
   Vault,
@@ -81,6 +82,11 @@ export function createApi(fetchFn: Fetch = (...a) => fetch(...a)) {
     syncVault: (id: string) => json<SyncReport>("POST", `/vaults/${id}/sync`),
     syncAll: () => json<SyncReport[]>("POST", "/vaults/sync"),
     rebuildIndex: () => json<SyncReport[]>("POST", "/index/rebuild"),
+    search: (q: string, vaultId?: string | null, limit = 8) => {
+      const params = new URLSearchParams({ q, limit: String(limit) });
+      if (vaultId) params.set("vault_id", vaultId);
+      return json<SearchHit[]>("GET", `/search?${params}`);
+    },
     conversations: () => json<Conversation[]>("GET", "/conversations"),
     createConversation: (scope: string[] | null = null) =>
       json<Conversation>("POST", "/conversations", { scope }),

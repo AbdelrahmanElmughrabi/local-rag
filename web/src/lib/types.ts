@@ -69,6 +69,15 @@ export interface Models {
   installed: string[];
 }
 
+export interface SearchHit {
+  vault_id: string;
+  path: string;
+  title: string;
+  heading_path: string[];
+  text: string;
+  score: number;
+}
+
 export type ErrorKind =
   | "llm_unavailable"
   | "model_not_found"

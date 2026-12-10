@@ -1,0 +1,204 @@
+import { useState } from "react";
+import { api } from "../lib/api";
+import type { SyncReport, Vault } from "../lib/types";
+import { ErrorNote, errorText } from "./ErrorNote";
+
+interface Props {
+  vaults: Vault[];
+  onChanged: () => Promise<void>;
+}
+
+export function VaultsView({ vaults, onChanged }: Props) {
+  const [path, setPath] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Set<string>>(new Set()); // vault ids being synced, or "all" / "add"
+  const [reports, setReports] = useState<Record<string, SyncReport>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  function mark(key: string, on: boolean) {
+    setBusy((b) => {
+      const n = new Set(b);
+      if (on) n.add(key);
+      else n.delete(key);
+      return n;
+    });
+  }
+
+  async function add() {
+    const p = path.trim().replace(/^"(.*)"$/, "$1"); // Explorer's "Copy as path" adds quotes
+    if (!p) return;
+    mark("add", true);
+    setAddError(null);
+    try {
+      const v = await api.addVault(p);
+      setPath("");
+      await onChanged();
+      await sync(v.id); // a new vault is useless until indexed
+    } catch (e) {
+      setAddError(errorText(e));
+    } finally {
+      mark("add", false);
+    }
+  }
+
+  async function sync(id: string) {
+    mark(id, true);
+    setErrors((x) => ({ ...x, [id]: "" }));
+    try {
+      const r = await api.syncVault(id);
+      setReports((x) => ({ ...x, [id]: r }));
+    } catch (e) {
+      setErrors((x) => ({ ...x, [id]: errorText(e) }));
+    } finally {
+      mark(id, false);
+      await onChanged();
+    }
+  }
+
+  async function syncAll() {
+    mark("all", true);
+    setErrors((x) => ({ ...x, all: "" }));
+    try {
+      const rs = await api.syncAll();
+      setReports((x) => ({ ...x, ...Object.fromEntries(rs.map((r) => [r.vault_id, r])) }));
+    } catch (e) {
+      setErrors((x) => ({ ...x, all: errorText(e) }));
+    } finally {
+      mark("all", false);
+      await onChanged();
+    }
+  }
+
+  async function remove(v: Vault) {
+    if (!confirm(`Remove "${v.name}" from Local RAG? Its index is deleted; your notes are not touched.`)) return;
+    try {
+      await api.removeVault(v.id);
+      setReports(({ [v.id]: _drop, ...rest }) => rest);
+      await onChanged();
+    } catch (e) {
+      setErrors((x) => ({ ...x, [v.id]: errorText(e) }));
+    }
+  }
+
+  const syncingAll = busy.has("all");
+
+  return (
+    <div className="vaults">
+      <header className="chat-header">
+        <h2>Vaults</h2>
+        {vaults.length > 0 && (
+          <button onClick={syncAll} disabled={syncingAll}>
+            {syncingAll ? "Syncing all…" : "Sync all"}
+          </button>
+        )}
+      </header>
+      <div className="vaults-body">
+        <form
+          className="add-vault"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void add();
+          }}
+        >
+          <label htmlFor="vault-path">Add an Obsidian vault folder</label>
+          <div className="row">
+            <input
+              id="vault-path"
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              placeholder="C:\Users\you\Documents\My Vault"
+              spellCheck={false}
+            />
+            <button type="submit" className="primary" disabled={!path.trim() || busy.has("add")}>
+              {busy.has("add") ? "Adding…" : "Add"}
+            </button>
+          </div>
+          <p className="muted small">Paste the folder that contains the .obsidian folder. It is synced right after adding.</p>
+          {addError && <ErrorNote message={addError} />}
+        </form>
+        {errors.all && <ErrorNote message={errors.all} />}
+
+        {vaults.length === 0 && <p className="muted">No vaults yet.</p>}
+        <ul className="vault-list">
+          {vaults.map((v) => {
+            const syncing = busy.has(v.id) || syncingAll;
+            return (
+              <li key={v.id} className="vault">
+                <div className="vault-head">
+                  <div>
+                    <div className="vault-name">{v.name}</div>
+                    <div className="muted small path">{v.path}</div>
+                    <div className="muted small">
+                      {v.note_count} notes · {v.last_sync ? `synced ${new Date(v.last_sync).toLocaleString()}` : "never synced"}
+                    </div>
+                  </div>
+                  <div className="vault-actions">
+                    <button onClick={() => sync(v.id)} disabled={syncing}>
+                      {syncing ? "Syncing…" : "Sync"}
+                    </button>
+                    <button className="danger" onClick={() => remove(v)} disabled={syncing}>
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                {errors[v.id] && <ErrorNote message={errors[v.id]} />}
+                {reports[v.id] && <SyncReportCard report={reports[v.id]} />}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function SyncReportCard({ report: r }: { report: SyncReport }) {
+  const items: [string, string[]][] = [
+    ["Added", r.added],
+    ["Updated", r.updated],
+    ["Removed", r.removed],
+  ];
+  return (
+    <div className="report">
+      <div className="report-counts">
+        {items.map(([label, list]) => (
+          <span key={label}>
+            {label} <b>{list.length}</b>
+          </span>
+        ))}
+        <span>
+          Unchanged <b>{r.unchanged}</b>
+        </span>
+        <span className={r.errors.length ? "bad" : ""}>
+          Errors <b>{r.errors.length}</b>
+        </span>
+        <span className="muted">{r.seconds.toFixed(1)} s</span>
+      </div>
+      {items.map(
+        ([label, list]) =>
+          list.length > 0 && (
+            <details key={label}>
+              <summary>{label} notes</summary>
+              <ul>
+                {list.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            </details>
+          ),
+      )}
+      {r.errors.length > 0 && (
+        <details open>
+          <summary>Errors</summary>
+          <ul>
+            {r.errors.map(([note, msg]) => (
+              <li key={note}>
+                <b>{note}</b>: {msg}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}

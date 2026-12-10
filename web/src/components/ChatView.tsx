@@ -1,0 +1,226 @@
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError } from "../lib/api";
+import { lastMode } from "../lib/answer";
+import type { Citation, ConversationDetail, Mode, Vault } from "../lib/types";
+import { Answer } from "./Answer";
+import { ScopePicker } from "./ScopePicker";
+import { ErrorNote, errorText } from "./ErrorNote";
+
+interface Props {
+  conversationId: string;
+  vaults: Vault[];
+  onActivity: () => void;
+  onOpenVaults: () => void;
+  onMissing: () => void;
+}
+
+/** The Answer being streamed (not saved yet). */
+interface Pending {
+  question: string;
+  mode: Mode;
+  text: string;
+  citations: Citation[];
+  notFound: boolean;
+  error: { kind: string; message: string } | null;
+  done: boolean;
+}
+
+export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onMissing }: Props) {
+  const [conv, setConv] = useState<ConversationDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>("grounded");
+  const [input, setInput] = useState("");
+  const [pending, setPending] = useState<Pending | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  async function load(initial = false) {
+    try {
+      const c = await api.conversation(conversationId);
+      setConv(c);
+      if (initial) setMode(lastMode(c.messages));
+      setLoadError(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.kind === "not_found") onMissing();
+      else setLoadError(errorText(e));
+    }
+  }
+
+  useEffect(() => {
+    void load(true);
+    return () => abortRef.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [conv?.messages.length, pending?.text, pending?.done]);
+
+  const streaming = pending !== null && !pending.done;
+
+  async function ask() {
+    const question = input.trim();
+    if (!question || streaming) return;
+    setInput("");
+    const p: Pending = { question, mode, text: "", citations: [], notFound: false, error: null, done: false };
+    setPending(p);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const update = (patch: Partial<Pending>) => setPending((cur) => (cur ? { ...cur, ...patch } : cur));
+    let failed = false;
+    try {
+      await api.ask(
+        conversationId,
+        question,
+        mode,
+        (ev) => {
+          if (ev.type === "token") setPending((cur) => (cur ? { ...cur, text: cur.text + ev.text } : cur));
+          else if (ev.type === "citations") update({ citations: ev.citations });
+          else if (ev.type === "not_found") update({ notFound: true });
+          else if (ev.type === "error") {
+            failed = true;
+            update({ error: { kind: ev.kind, message: ev.message } });
+          }
+        },
+        ctrl.signal,
+      );
+    } catch (e) {
+      failed = true;
+      if (e instanceof DOMException && e.name === "AbortError") {
+        update({ error: { kind: "stopped", message: "Stopped." } });
+      } else {
+        const kind = e instanceof ApiError ? e.kind : "error";
+        update({ error: { kind, message: errorText(e) } });
+      }
+    }
+    update({ done: true });
+    await load();
+    onActivity();
+    // A saved Answer now shows from the conversation; keep only failed attempts on screen.
+    if (!failed) setPending(null);
+    else setInput((cur) => cur || question);
+  }
+
+  if (loadError) return <div className="chat"><ErrorNote message={loadError} /></div>;
+  if (!conv) return <div className="chat muted pad">Loading…</div>;
+
+  const vaultById = new Map(vaults.map((v) => [v.id, v]));
+  const noVaults = vaults.length === 0;
+
+  return (
+    <div className="chat">
+      <header className="chat-header">
+        <h2 title={conv.title}>{conv.title}</h2>
+        <ScopePicker
+          vaults={vaults}
+          scope={conv.scope}
+          onChange={async (scope) => {
+            try {
+              setConv({ ...conv, ...(await api.setScope(conv.id, scope)) });
+            } catch (e) {
+              alert(errorText(e));
+            }
+          }}
+        />
+      </header>
+
+      <div className="messages">
+        {conv.messages.length === 0 && !pending && (
+          <div className="empty small-empty">
+            {noVaults && mode === "grounded" ? (
+              <p>
+                No vaults yet. <button className="link" onClick={onOpenVaults}>Add a vault</button> to ask about your
+                notes, or switch to General.
+              </p>
+            ) : (
+              <p>Ask anything about your notes. Follow-up questions keep the context of this chat.</p>
+            )}
+          </div>
+        )}
+        {conv.messages.map((m) =>
+          m.role === "user" ? (
+            <div key={m.id} className="msg user">{m.content}</div>
+          ) : (
+            <Answer
+              key={m.id}
+              text={m.content}
+              mode={m.mode ?? "grounded"}
+              citations={m.citations}
+              notFound={m.not_found}
+              vaultById={vaultById}
+            />
+          ),
+        )}
+        {pending && (
+          <>
+            <div className="msg user">{pending.question}</div>
+            <Answer
+              text={pending.text}
+              mode={pending.mode}
+              citations={pending.citations}
+              notFound={pending.notFound}
+              vaultById={vaultById}
+              streaming={!pending.done}
+              error={pending.error}
+              onOpenVaults={onOpenVaults}
+            />
+          </>
+        )}
+        <div ref={endRef} />
+      </div>
+
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask();
+        }}
+      >
+        <div className="mode-toggle" role="radiogroup" aria-label="Answer mode">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mode === "grounded"}
+            className={mode === "grounded" ? "on" : ""}
+            onClick={() => setMode("grounded")}
+            title="Answer only from your notes, with sources"
+          >
+            My notes
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mode === "general"}
+            className={mode === "general" ? "on" : ""}
+            onClick={() => setMode("general")}
+            title="Answer from the model's general knowledge, not your notes"
+          >
+            General
+          </button>
+        </div>
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void ask();
+            }
+          }}
+          placeholder={mode === "grounded" ? "Ask your notes…" : "Ask the model (general knowledge)…"}
+          rows={2}
+          aria-label="Question"
+        />
+        {streaming ? (
+          <button type="button" onClick={() => abortRef.current?.abort()}>
+            Stop
+          </button>
+        ) : (
+          <button type="submit" className="primary" disabled={!input.trim()}>
+            Ask
+          </button>
+        )}
+      </form>
+    </div>
+  );
+}

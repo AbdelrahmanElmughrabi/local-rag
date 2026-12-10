@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { ApiError, createApi } from "./api";
+import type { AskEvent } from "./types";
+
+function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  return new ReadableStream({
+    start(c) {
+      for (const ch of chunks) c.enqueue(enc.encode(ch));
+      c.close();
+    },
+  });
+}
+
+function fakeFetch(res: Response | Error, seen: RequestInit[] = []): typeof fetch {
+  return (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    seen.push(init ?? {});
+    if (res instanceof Error) throw res;
+    return res;
+  }) as typeof fetch;
+}
+
+describe("api", () => {
+  it("sends JSON on writes", async () => {
+    const seen: RequestInit[] = [];
+    const api = createApi(fakeFetch(new Response(JSON.stringify({ id: "v" }), { status: 201 }), seen));
+    await api.addVault("C:\\v");
+    expect(seen[0].method).toBe("POST");
+    expect((seen[0].headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(seen[0].body).toBe(JSON.stringify({ path: "C:\\v" }));
+  });
+
+  it("sends bodyless action POSTs without a body", async () => {
+    const seen: RequestInit[] = [];
+    const api = createApi(fakeFetch(new Response("[]"), seen));
+    await api.syncAll();
+    expect(seen[0].body).toBeUndefined();
+  });
+
+  it("turns backend errors into ApiError with kind and message", async () => {
+    const api = createApi(
+      fakeFetch(new Response(JSON.stringify({ error: "vault_error", message: "'x' is already registered." }), { status: 400 })),
+    );
+    await expect(api.addVault("x")).rejects.toMatchObject({ kind: "vault_error", message: "'x' is already registered.", status: 400 });
+  });
+
+  it("reports an unreachable backend as a network error", async () => {
+    const api = createApi(fakeFetch(new TypeError("Failed to fetch")));
+    const err = await api.vaults().catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.kind).toBe("network");
+  });
+
+  it("streams ask events across chunk boundaries", async () => {
+    const body = streamOf([
+      'event: token\ndata: {"text":"Hel',
+      'lo [1]"}\n\nevent: citations\ndata: {"citations":[{"number":1,"vault_id":"v","path":"a.md","title":"A","heading_path":[]}]}\n\n',
+      'event: done\ndata: {"message_id":7}\n\n',
+    ]);
+    const api = createApi(fakeFetch(new Response(body, { headers: { "Content-Type": "text/event-stream" } })));
+    const events: AskEvent[] = [];
+    await api.ask("c", "q", "grounded", (e) => events.push(e));
+    expect(events.map((e) => e.type)).toEqual(["token", "citations", "done"]);
+    expect(events[0]).toEqual({ type: "token", text: "Hello [1]" });
+  });
+
+  it("adds an error when the stream ends without done", async () => {
+    const api = createApi(fakeFetch(new Response(streamOf(['event: token\ndata: {"text":"x"}\n\n']))));
+    const events: AskEvent[] = [];
+    await api.ask("c", "q", "general", (e) => events.push(e));
+    expect(events.at(-1)).toMatchObject({ type: "error", kind: "network" });
+  });
+
+  it("raises ApiError when ask is rejected before streaming", async () => {
+    const api = createApi(fakeFetch(new Response(JSON.stringify({ error: "not_found", message: "No such conversation" }), { status: 404 })));
+    await expect(api.ask("c", "q", "grounded", () => {})).rejects.toMatchObject({ kind: "not_found" });
+  });
+});

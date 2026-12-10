@@ -1,0 +1,79 @@
+// Shapes returned by the backend API (see backend/CONTEXT.md).
+
+export interface Vault {
+  id: string;
+  name: string;
+  path: string;
+  added_at: string;
+  last_sync: string | null;
+  note_count: number;
+}
+
+export interface SyncReport {
+  vault_id: string;
+  added: string[];
+  updated: string[];
+  removed: string[];
+  unchanged: number;
+  errors: [string, string][];
+  seconds: number;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  scope: string[] | null; // null = all Vaults
+  created_at: string;
+  updated_at: string;
+}
+
+export type Mode = "grounded" | "general";
+
+export interface Citation {
+  number: number;
+  vault_id: string;
+  path: string;
+  title: string;
+  heading_path: string[];
+}
+
+export interface Message {
+  id: number;
+  conversation_id: string;
+  role: "user" | "assistant";
+  content: string;
+  mode: Mode | null;
+  citations: Citation[];
+  not_found: boolean;
+  created_at: string;
+}
+
+export interface ConversationDetail extends Conversation {
+  messages: Message[];
+}
+
+export interface Status {
+  version: string;
+  index_needs_rebuild: boolean;
+  chat_model: string;
+  embed_model: string;
+  ollama: { reachable: boolean | null; models: string[] };
+}
+
+export type ErrorKind =
+  | "llm_unavailable"
+  | "model_not_found"
+  | "index_needs_rebuild"
+  | "no_vaults"
+  | "vault_error"
+  | "not_found"
+  | "forbidden"
+  | "network"
+  | string;
+
+export type AskEvent =
+  | { type: "token"; text: string }
+  | { type: "citations"; citations: Citation[] }
+  | { type: "not_found" }
+  | { type: "error"; kind: ErrorKind; message: string }
+  | { type: "done"; message_id: number };

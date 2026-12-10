@@ -99,8 +99,7 @@ class Library:
 
     def remove_vault(self, vault_id: str) -> None:
         self._get(vault_id)
-        for path in self._index.note_hashes(vault_id):
-            self._index.remove_note(vault_id, path)
+        self._index.remove_vault(vault_id)
         with self._db() as db:
             db.execute("DELETE FROM vaults WHERE id = ?", (vault_id,))
 
@@ -108,6 +107,11 @@ class Library:
         with self._db() as db:
             rows = db.execute("SELECT * FROM vaults ORDER BY added_at, name").fetchall()
         return [self._vault(r) for r in rows]
+
+    def vault_ids(self) -> set[str]:
+        """Ids of all registered Vaults (cheap: no Note counts)."""
+        with self._db() as db:
+            return {r["id"] for r in db.execute("SELECT id FROM vaults")}
 
     def _get(self, vault_id: str) -> Vault:
         with self._db() as db:
@@ -123,7 +127,7 @@ class Library:
             path=row["path"],
             added_at=row["added_at"],
             last_sync=row["last_sync"],
-            note_count=len(self._index.note_hashes(row["id"])),
+            note_count=self._index.note_count(row["id"]),
         )
 
     # --- sync -------------------------------------------------------------------
@@ -145,6 +149,7 @@ class Library:
                 f"Vault '{vault.name}' can't be found at '{root}'. Nothing was removed; "
                 "reconnect the drive or remove the vault."
             )
+        self._index.check_model()  # even if nothing changed, a stale index must not pass
         started = time.monotonic()
         report = SyncReport(vault_id=vault_id)
         known = self._index.note_hashes(vault_id)
@@ -164,7 +169,7 @@ class Library:
             except (LLMError, IndexNeedsRebuild):
                 raise  # systemic: stop, the user has to fix something first
             except Exception as e:
-                report.errors.append((rel, f"{type(e).__name__}: {e}"))
+                report.errors.append((rel, _readable(e)))
 
         for rel in sorted(set(known) - seen):
             self._index.remove_note(vault_id, rel)
@@ -179,7 +184,8 @@ class Library:
 
     def _note_files(self, root: Path):
         """Yield (relative posix path, file) for every Note, in a stable order."""
-        skip_rel = self._templates_folder(root)
+        skip = self._templates_folder(root)
+        skip_rel = os.path.normcase(skip) if skip else None
         for dirpath, dirnames, filenames in os.walk(root):
             current = Path(dirpath)
             keep = []
@@ -188,7 +194,7 @@ class Library:
                 rel = sub.relative_to(root).as_posix()
                 if d.startswith(".") or d in ALWAYS_SKIP_DIRS:
                     continue
-                if skip_rel and rel == skip_rel:
+                if skip_rel and os.path.normcase(rel) == skip_rel:
                     continue
                 if (sub / ".obsidian").is_dir():  # nested vault: register it on its own
                     continue
@@ -207,4 +213,13 @@ class Library:
             folder = json.loads(cfg.read_text(encoding="utf-8")).get("folder")
         except (OSError, ValueError, AttributeError):
             return None
-        return folder.strip("/").replace("\\", "/") if isinstance(folder, str) and folder else None
+        if not isinstance(folder, str):
+            return None
+        return folder.replace("\\", "/").strip("/") or None
+
+
+def _readable(e: Exception) -> str:
+    """A per-note sync error a person can act on."""
+    if isinstance(e, OSError):
+        return f"Couldn't read this file ({e.strerror or e}). Check that it opens in Obsidian."
+    return f"Couldn't index this note ({type(e).__name__}: {e})."

@@ -195,3 +195,20 @@ def test_deterministic():
 def test_horizontal_rules_dropped():
     note = parse_note("# A\nfirst part of the body text\n\n---\n\n***\nsecond part\n\n___", "a.md")
     assert texts(note) == ["first part of the body text\n\nsecond part"]
+
+
+def test_percent_signs_inside_code_are_not_comments():
+    text = (
+        "# Jupyter\nIntro text here for the note.\n"
+        "```python\n%%bash\necho hi\n```\n"
+        "Middle prose that must survive.\n"
+        '```\nprintf("100%%");\n```\n'
+        "Visible %%hidden comment%% end.\n"
+        "%%\nmulti-line\ncomment\n%%\nAfter."
+    )
+    body = " ".join(c.text for c in parse_note(text, "J.md").chunks)
+    assert "%%bash" in body and "Middle prose that must survive." in body
+    assert 'printf("100%%");' in body
+    assert "hidden comment" not in body and "multi-line" not in body
+    assert "Visible  end." in body or "Visible end." in body
+    assert "After." in body

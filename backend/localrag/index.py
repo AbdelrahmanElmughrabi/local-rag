@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,6 +73,9 @@ class Index:
         meta = json.loads(self._meta_path.read_text("utf-8")) if self._meta_path.exists() else {}
         self._built_with: str | None = meta.get("embed_model")
         self._fts_ready = False
+        # One writer at a time: sync, rebuild and the first keyword search can overlap in
+        # FastAPI's threadpool. Reads (search) don't take it, except to build the FTS index.
+        self._write_lock = threading.RLock()
 
     # --- state ---------------------------------------------------------------
 
@@ -81,6 +85,10 @@ class Index:
 
     def reset(self) -> None:
         """Delete everything (use when the embedding model changed, then re-sync Vaults)."""
+        with self._write_lock:
+            self._reset()
+
+    def _reset(self) -> None:
         for name in ("chunks", "notes"):
             if self._exists(name):
                 self._db.drop_table(name)
@@ -88,7 +96,8 @@ class Index:
         self._built_with = None
         self._fts_ready = False
 
-    def _check_model(self) -> None:
+    def check_model(self) -> None:
+        """Raise IndexNeedsRebuild if the index was built with another embedding model."""
         if self.needs_rebuild:
             raise IndexNeedsRebuild(
                 f"The index was built with embedding model '{self._built_with}', but the config "
@@ -133,10 +142,14 @@ class Index:
     def put_note(self, vault_id: str, path: str, content_hash: str, parsed: ParsedNote) -> None:
         """Replace everything stored for this Note. Embeds first, so a failing embedder
         leaves the previous version untouched."""
-        self._check_model()
+        self.check_model()
         texts = [_embed_text(parsed.title, c) for c in parsed.chunks]
         vectors = self._embedder.embed(texts) if texts else []
 
+        with self._write_lock:
+            self._write_note(vault_id, path, content_hash, parsed, vectors)
+
+    def _write_note(self, vault_id, path, content_hash, parsed, vectors) -> None:
         key = f"vault_id = {_q(vault_id)} AND path = {_q(path)}"
         notes = self._notes()
         notes.delete(key)  # note row last in, first out: a crash mid-way means "re-sync me"
@@ -173,18 +186,30 @@ class Index:
     def optimize(self) -> None:
         """Merge small data files and refresh the keyword index. Call after a batch of writes
         (e.g. at the end of a sync); search results don't change, search speed does."""
-        for name in ("notes", "chunks"):
-            if self._exists(name):
-                self._db.open_table(name).optimize()
+        with self._write_lock:
+            for name in ("notes", "chunks"):
+                if self._exists(name):
+                    self._db.open_table(name).optimize()
 
     def remove_note(self, vault_id: str, path: str) -> None:
-        key = f"vault_id = {_q(vault_id)} AND path = {_q(path)}"
-        self._notes().delete(key)
-        chunks = self._chunks()
-        if chunks is not None:
-            chunks.delete(key)
+        self._delete(f"vault_id = {_q(vault_id)} AND path = {_q(path)}")
+
+    def remove_vault(self, vault_id: str) -> None:
+        """Remove every Note of a Vault in one step."""
+        self._delete(f"vault_id = {_q(vault_id)}")
+        self.optimize()
+
+    def _delete(self, where: str) -> None:
+        with self._write_lock:
+            self._notes().delete(where)
+            chunks = self._chunks()
+            if chunks is not None:
+                chunks.delete(where)
 
     # --- reads -----------------------------------------------------------------
+
+    def note_count(self, vault_id: str) -> int:
+        return self._notes().count_rows(f"vault_id = {_q(vault_id)}")
 
     def note_hashes(self, vault_id: str) -> dict[str, str]:
         notes = self._notes()
@@ -201,7 +226,7 @@ class Index:
         return {r["path"]: r["content_hash"] for r in rows}
 
     def search(self, text: str, scope: set[str], limit: int = 8) -> list[Hit]:
-        self._check_model()
+        self.check_model()
         chunks = self._chunks()
         if not scope or chunks is None or not chunks.count_rows():
             return []
@@ -226,18 +251,15 @@ class Index:
         return [self._hit(rows[k], query_vec) for k in best]
 
     def _keyword_search(self, chunks, text: str, where: str, n: int) -> list[dict]:
-        if not self._fts_ready:
-            if not any(i.index_type == "FTS" for i in chunks.list_indices()):
-                chunks.create_index("text", config=FTS(), replace=True)
-            self._fts_ready = True  # rows added later are still searched, just unindexed
         try:
-            return (
-                chunks.search(text, query_type="fts")
-                .where(where, prefilter=True)
-                .limit(n)
-                .to_list()
-            )
-        except Exception:  # odd query syntax: fall back to vector-only rather than fail
+            if not self._fts_ready:
+                with self._write_lock:
+                    if not any(i.index_type == "FTS" for i in chunks.list_indices()):
+                        chunks.create_index("text", config=FTS(), replace=True)
+                    self._fts_ready = True  # later rows are still searched, just unindexed
+            query = chunks.search(text, query_type="fts").where(where, prefilter=True)
+            return query.limit(n).to_list()
+        except Exception:  # odd query syntax or index trouble: vector-only rather than fail
             return []
 
     @staticmethod

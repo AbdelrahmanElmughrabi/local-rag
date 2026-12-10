@@ -105,22 +105,30 @@ class Assistant:
     def ask(
         self, conversation_id: str, question: str, mode: Mode = "grounded"
     ) -> Iterator[AnswerEvent]:
-        """Raises ConversationNotFound right away; everything else arrives as events."""
+        """Raises ConversationNotFound right away; everything else arrives as events.
+
+        The Question and its Answer are saved together once the Answer is complete, so a failed
+        attempt (Ollama down, no vaults, ...) leaves no unanswered Question in the history.
+        """
         conversation = self._convs.get(conversation_id)
         history = self._convs.messages(conversation_id, last=self.history_messages)
-        self._convs.add_message(conversation_id, "user", question)
-        if conversation.title == DEFAULT_TITLE and not history:
-            self._convs.rename(conversation_id, _title_from(question))
-        return self._run(conversation_id, conversation.scope, question, history, mode)
+
+        def save(content: str, **fields) -> int:
+            if conversation.title == DEFAULT_TITLE and not history:
+                self._convs.rename(conversation_id, _title_from(question))
+            self._convs.add_message(conversation_id, "user", question)
+            return self._convs.add_message(conversation_id, "assistant", content, **fields).id
+
+        return self._run(save, conversation.scope, question, history, mode)
 
     # --- flow -------------------------------------------------------------------------
 
-    def _run(self, cid, scope, question, history, mode) -> Iterator[AnswerEvent]:
+    def _run(self, save, scope, question, history, mode) -> Iterator[AnswerEvent]:
         try:
             if mode == "general":
-                yield from self._general(cid, question, history)
+                yield from self._general(save, question, history)
             else:
-                yield from self._grounded(cid, scope, question, history)
+                yield from self._grounded(save, scope, question, history)
         except ModelNotFound as e:
             yield Error("model_not_found", str(e))
         except LLMError as e:
@@ -128,7 +136,7 @@ class Assistant:
         except IndexNeedsRebuild as e:
             yield Error("index_needs_rebuild", str(e))
 
-    def _general(self, cid, question, history) -> Iterator[AnswerEvent]:
+    def _general(self, save, question, history) -> Iterator[AnswerEvent]:
         messages = [
             Message("system", GENERAL_SYSTEM),
             *_as_chat(history),
@@ -138,10 +146,9 @@ class Assistant:
         for piece in self._chat.stream(messages):
             parts.append(piece)
             yield Token(piece)
-        saved = self._convs.add_message(cid, "assistant", "".join(parts), mode="general")
-        yield Done(saved.id)
+        yield Done(save("".join(parts), mode="general"))
 
-    def _grounded(self, cid, scope, question, history) -> Iterator[AnswerEvent]:
+    def _grounded(self, save, scope, question, history) -> Iterator[AnswerEvent]:
         registered = self._all_vaults()
         search_scope = registered if scope is None else set(scope) & registered
         if not search_scope:
@@ -155,7 +162,7 @@ class Assistant:
         # The threshold decides whether anything relevant exists; once it does, the model
         # sees every top-k source (a weaker-scoring Chunk may hold the answer).
         if not hits or max(h.score for h in hits) < self.threshold:  # ranked by RRF, not score
-            yield from self._not_found(cid)
+            yield from self._not_found(save)
             return
 
         messages = [
@@ -164,25 +171,21 @@ class Assistant:
         ]
         pieces = _unless_not_found(self._chat.stream(messages))
         if pieces is None:
-            yield from self._not_found(cid)
+            yield from self._not_found(save)
             return
         parts: list[str] = []
-        for piece in pieces:
+        for piece in _without_trailing_mark(pieces):
             parts.append(piece)
             yield Token(piece)
 
-        answer = _strip_trailing_mark("".join(parts))
+        answer = "".join(parts)
         citations = _citations(answer, hits)
         yield Citations(citations)
-        saved = self._convs.add_message(
-            cid, "assistant", answer, mode="grounded", citations=[asdict(c) for c in citations]
-        )
-        yield Done(saved.id)
+        yield Done(save(answer, mode="grounded", citations=[asdict(c) for c in citations]))
 
-    def _not_found(self, cid) -> Iterator[AnswerEvent]:
+    def _not_found(self, save) -> Iterator[AnswerEvent]:
         yield NotFound()
-        saved = self._convs.add_message(cid, "assistant", "", mode="grounded", not_found=True)
-        yield Done(saved.id)
+        yield Done(save("", mode="grounded", not_found=True))
 
     def _standalone(self, question: str, history: list[SavedMessage]) -> str:
         if not history:
@@ -219,6 +222,31 @@ def _unless_not_found(stream: Iterator[str]) -> Iterator[str] | None:
         if start and not NOT_FOUND_MARK.startswith(start):
             return chain([head], stream)
     return None  # ended empty, or with only part of the marker
+
+
+def _without_trailing_mark(pieces: Iterator[str]) -> Iterator[str]:
+    """Pass pieces through, but hold back any tail that could still become a trailing NOT_FOUND
+    (small models sometimes answer and then append it), so the marker never reaches the screen."""
+    pending = ""
+    for piece in pieces:
+        pending += piece
+        cut = _safe_cut(pending)
+        if cut:
+            yield pending[:cut]
+            pending = pending[cut:]
+    rest = _strip_trailing_mark(pending)
+    if rest:
+        yield rest
+
+
+def _safe_cut(text: str) -> int:
+    """Length of the part of `text` that can't belong to a trailing `NOT_FOUND` (+ spaces)."""
+    head = text.rstrip()
+    for j in range(min(len(NOT_FOUND_MARK), len(head)), 0, -1):
+        if head.endswith(NOT_FOUND_MARK[:j]):
+            head = head[:-j]
+            break
+    return len(head.rstrip())
 
 
 def _strip_trailing_mark(answer: str) -> str:

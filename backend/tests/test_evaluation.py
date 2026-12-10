@@ -76,3 +76,12 @@ def test_cli_runs_demo_end_to_end(tmp_path, capsys):
     assert data["summary"]["answerable"] == 7
     assert data["summary"]["hits"] >= 5  # even bag-of-words fake finds most demo answers
     assert "hit@" in capsys.readouterr().out
+
+
+def test_question_set_name_cannot_escape_the_eval_folder():
+    from localrag.evaluation import safe_dir_name
+
+    assert safe_dir_name("../index") == "index"
+    assert safe_dir_name("..") == "eval"
+    assert safe_dir_name("C:/Users/x") == "C-Users-x"
+    assert safe_dir_name("demo") == "demo"

@@ -16,6 +16,18 @@ Basil grows well next to tomatoes and hates cold nights.
 TAXES = "# Taxes\nKeep receipts for deductions and file the yearly return before the deadline.\n"
 
 
+class Pieces(FakeChat):
+    """Streams exactly the given pieces, to test how replies split across chunks."""
+
+    def __init__(self, pieces):
+        super().__init__([""])
+        self.pieces = pieces
+
+    def stream(self, messages):
+        self.calls.append(list(messages))
+        yield from self.pieces
+
+
 def is_rewrite(msgs):
     return "standalone question" in msgs[0].content.lower()
 
@@ -168,7 +180,8 @@ def test_model_down_is_an_error_and_no_answer_saved(world):
     events = run(a, cid, "How much sun do tomatoes need?")
     assert isinstance(events[-1], Error) and events[-1].kind == "llm_unavailable"
     assert "Ollama" in events[-1].message
-    assert [m.role for m in world[1].messages(cid)] == ["user"]
+    assert world[1].messages(cid) == []  # no unanswered Question left behind for the retry
+    assert world[1].get(cid).title == "New conversation"
 
 
 def test_unknown_conversation_raises_before_streaming(world):
@@ -197,12 +210,7 @@ def test_first_question_names_the_conversation(world):
     ],
 )
 def test_not_found_marker_detection_across_pieces(world, pieces, expect_not_found):
-    class Pieces(FakeChat):
-        def stream(self, messages):
-            self.calls.append(list(messages))
-            yield from pieces
-
-    a = make(world, Pieces([]))
+    a = make(world, Pieces(pieces))
     cid = world[1].create().id
     events = run(a, cid, "How much sun do tomatoes need?")
     assert any(isinstance(e, NotFound) for e in events) == expect_not_found
@@ -210,11 +218,26 @@ def test_not_found_marker_detection_across_pieces(world, pieces, expect_not_foun
         assert answer_text(events) == "".join(pieces)
 
 
-def test_trailing_not_found_marker_is_dropped_from_a_real_answer(world):
-    a = make(world, FakeChat(["Full sun [1].\n\nNOT_FOUND"]))
+@pytest.mark.parametrize(
+    "pieces",
+    [
+        ["Full sun [1].\n\nNOT_FOUND"],
+        ["Full sun", " [1].", "\n", "NOT_", "FOUND"],
+        ["Full sun [1].", " N", "OT", "_FO", "UND", "\n"],
+    ],
+)
+def test_trailing_not_found_marker_never_reaches_the_screen(world, pieces):
+    a = make(world, Pieces(pieces))
     cid = world[1].create().id
-    run(a, cid, "How much sun do tomatoes need?")
+    events = run(a, cid, "How much sun do tomatoes need?")
+    assert answer_text(events) == "Full sun [1]."
     assert world[1].messages(cid)[-1].content == "Full sun [1]."
+
+
+def test_text_that_merely_starts_like_the_marker_is_kept(world):
+    a = make(world, Pieces(["Use ", "NOT_", "FOUND_OK as the flag [1]."]))
+    cid = world[1].create().id
+    assert answer_text(run(a, cid, "Which flag?")) == "Use NOT_FOUND_OK as the flag [1]."
 
 
 def test_gate_uses_best_score_not_first_rank(world, monkeypatch):

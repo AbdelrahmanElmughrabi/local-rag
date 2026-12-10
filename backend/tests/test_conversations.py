@@ -96,3 +96,7 @@ def test_persists_across_instances(tmp_path):
     b = Conversations(tmp_path / "data")
     assert b.get(c.id).title == "kept"
     assert [m.content for m in b.messages(c.id)] == ["hi"]
+
+
+def test_blank_title_on_create_falls_back_to_default(convs):
+    assert convs.create(title="   ").title == "New conversation"

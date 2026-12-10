@@ -134,3 +134,28 @@ def test_optimize_keeps_results(index):
     index.optimize()
     assert [(h.path, h.text) for h in index.search("tomatoes receipts", {"v1"}, limit=5)] == before
     Index.optimize(Index(index._meta_path.parent / "empty", FakeEmbedder()))  # empty: no error
+
+
+def test_remove_vault_removes_only_that_vault(index):
+    put(index, "v1", "Garden.md", GARDEN)
+    put(index, "v1", "Taxes.md", TAXES)
+    put(index, "v2", "Garden.md", GARDEN)
+    index.remove_vault("v1")
+    assert index.note_hashes("v1") == {}
+    assert set(index.note_hashes("v2")) == {"Garden.md"}
+    assert {h.vault_id for h in index.search("tomatoes", {"v1", "v2"}, limit=10)} == {"v2"}
+
+
+def test_concurrent_writes_and_searches(index):
+    from concurrent.futures import ThreadPoolExecutor
+
+    put(index, "v1", "Garden.md", GARDEN)
+
+    def work(i):
+        put(index, "v1", f"Note{i}.md", f"# N{i}\ntomatoes number {i}", h=str(i))
+        return index.search("tomatoes", {"v1"}, limit=3)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(work, range(12)))
+    assert all(results)
+    assert len(index.note_hashes("v1")) == 13

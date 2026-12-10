@@ -47,7 +47,7 @@ def create_app(
         index,
         conversations,
         chat,
-        lambda: {v.id for v in library.vaults()},
+        library.vault_ids,
         threshold=config.not_found_threshold,
         k=config.top_k,
     )

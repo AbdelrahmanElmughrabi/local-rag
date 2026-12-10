@@ -23,7 +23,6 @@ ATTACHMENT_EXTS = {
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?\S)[ \t]*#*[ \t]*$")
-_COMMENT = re.compile(r"%%.*?%%", re.DOTALL)
 _EMBED = re.compile(r"!\[\[([^\]|#]*)(#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 _WIKILINK = re.compile(r"\[\[([^\]|#]*)(#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 _TAG = re.compile(r"(?<![\w/#&])#([\w\-/]*[A-Za-z_\-/][\w\-/]*)")
@@ -68,7 +67,7 @@ def _normalize(text: str) -> str:
 def _parse(text: str, stem: str) -> ParsedNote:
     text = _normalize(text)
     frontmatter, body = _split_frontmatter(text)
-    body = _COMMENT.sub("", body)
+    body = _strip_comments(body)
 
     tags = _frontmatter_tags(frontmatter)
     links: set[str] = set()
@@ -83,6 +82,38 @@ def _parse(text: str, stem: str) -> ParsedNote:
         links=links,
         chunks=chunks,
     )
+
+
+def _strip_comments(body: str) -> str:
+    """Remove Obsidian %%comments%% (may span lines). Inside code fences %% is literal text."""
+    out: list[str] = []
+    in_code, fence, in_comment = False, "", False
+    for line in body.split("\n"):
+        if not in_comment:
+            m = _FENCE.match(line)
+            if in_code:
+                if m and m.group(1) == fence:
+                    in_code = False
+                out.append(line)
+                continue
+            if m:
+                in_code, fence = True, m.group(1)
+                out.append(line)
+                continue
+        kept, rest = [], line
+        while True:
+            pos = rest.find("%%")
+            if pos < 0:
+                if not in_comment:
+                    kept.append(rest)
+                break
+            if not in_comment:
+                kept.append(rest[:pos])
+            in_comment = not in_comment
+            rest = rest[pos + 2 :]
+        if not in_comment or kept:
+            out.append("".join(kept))
+    return "\n".join(out)
 
 
 def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import statistics
 import sys
 from dataclasses import asdict, dataclass
@@ -22,7 +23,8 @@ import yaml
 
 from localrag.config import ConfigError, load_config
 from localrag.index import Index
-from localrag.library import Library
+from localrag.library import Library, VaultError
+from localrag.llm import LLMError
 from localrag.llm.fake import FakeEmbedder
 from localrag.llm.ollama import OllamaEmbedder
 
@@ -114,6 +116,11 @@ def summarize(results: list[QuestionResult]) -> dict:
     }
 
 
+def safe_dir_name(name: str) -> str:
+    """A question-set name usable as one folder name (never '..' or a path)."""
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-") or "eval"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m localrag.evaluation", description=__doc__)
     ap.add_argument("--questions", type=Path, required=True)
@@ -138,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     embedder = (
         FakeEmbedder() if args.fake else OllamaEmbedder(config.ollama_url, config.embed_model)
     )
-    data_dir = args.data_dir or config.data_dir / "eval" / name
+    data_dir = args.data_dir or config.data_dir / "eval" / safe_dir_name(name)
     index = Index(data_dir / "index", embedder)
     if index.needs_rebuild:
         index.reset()
@@ -146,7 +153,11 @@ def main(argv: list[str] | None = None) -> int:
     wanted = os.path.normcase(str(Path(vault_path).resolve()))
     vault = next((v for v in library.vaults() if os.path.normcase(v.path) == wanted), None)
     vault = vault or library.add_vault(vault_path)
-    report = library.sync(vault.id)
+    try:
+        report = library.sync(vault.id)
+    except (LLMError, VaultError) as e:
+        print(f"Can't run the eval: {e}", file=sys.stderr)
+        return 1
     print(
         f"Synced '{vault.name}': +{len(report.added)} ~{len(report.updated)} "
         f"-{len(report.removed)} ({report.seconds}s, errors: {len(report.errors)})"

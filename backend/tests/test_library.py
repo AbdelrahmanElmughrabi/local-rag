@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -207,3 +208,59 @@ def test_sync_all(env):
     b = lib.add_vault(make_vault(tmp / "B", {"b.md": "x"}))
     reports = lib.sync_all()
     assert {r.vault_id: r.added for r in reports} == {a.id: ["a.md"], b.id: ["b.md"]}
+
+
+def test_sync_refuses_a_stale_index_even_when_nothing_changed(tmp_path):
+    from localrag.index import Index, IndexNeedsRebuild
+    from localrag.llm.fake import FakeEmbedder
+
+    data = tmp_path / "data"
+    root = tmp_path / "V"
+    (root / ".obsidian").mkdir(parents=True)
+    (root / "A.md").write_text("# A\nsome text about apples", encoding="utf-8")
+    lib = Library(data, Index(data / "index", FakeEmbedder(name="old")))
+    vid = lib.add_vault(root).id
+    lib.sync(vid)
+
+    lib2 = Library(data, Index(data / "index", FakeEmbedder(name="new")))
+    with pytest.raises(IndexNeedsRebuild):
+        lib2.sync(vid)
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "Templates\\",
+        "/Templates/",
+        pytest.param(
+            "templates",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="case-insensitive on Windows"),
+        ),
+    ],
+)
+def test_templates_folder_matching_is_forgiving(tmp_path, folder):
+    from localrag.index import Index
+    from localrag.llm.fake import FakeEmbedder
+
+    root = tmp_path / "V"
+    (root / ".obsidian").mkdir(parents=True)
+    (root / ".obsidian" / "templates.json").write_text(json.dumps({"folder": folder}))
+    (root / "Templates").mkdir()
+    (root / "Templates" / "Daily.md").write_text("# Daily\ntemplate body text", encoding="utf-8")
+    (root / "Real.md").write_text("# Real\nan actual note with text", encoding="utf-8")
+    lib = Library(tmp_path / "d", Index(tmp_path / "d" / "index", FakeEmbedder()))
+    assert lib.sync(lib.add_vault(root).id).added == ["Real.md"]
+
+
+def test_vault_ids_and_note_count(tmp_path):
+    from localrag.index import Index
+    from localrag.llm.fake import FakeEmbedder
+
+    root = tmp_path / "V"
+    (root / ".obsidian").mkdir(parents=True)
+    (root / "A.md").write_text("# A\nsome text about apples", encoding="utf-8")
+    lib = Library(tmp_path / "d", Index(tmp_path / "d" / "index", FakeEmbedder()))
+    vid = lib.add_vault(root).id
+    lib.sync(vid)
+    assert lib.vault_ids() == {vid}
+    assert lib.vaults()[0].note_count == 1

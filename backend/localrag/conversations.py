@@ -84,7 +84,7 @@ class Conversations:
             db.execute(
                 "INSERT INTO conversations VALUES (?,?,?,?,?,"
                 " (SELECT COALESCE(MAX(activity), 0) + 1 FROM conversations))",
-                (cid, (title or DEFAULT_TITLE).strip(), _scope_json(scope), now, now),
+                (cid, (title or "").strip() or DEFAULT_TITLE, _scope_json(scope), now, now),
             )
         return self.get(cid)
 

@@ -17,6 +17,6 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 | `sqlite.py` | helper | `connect(path)`: commit/rollback/close, foreign keys on |
 | `assistant.py` | done (T8) | `Assistant(index, conversations, chat, all_vaults, threshold=0.5, k=8)` · `ask(conversation_id, question, mode) -> Iterator[AnswerEvent]` (`Token`, `Citations`, `NotFound`, `Done`, `Error`); raises `ConversationNotFound` up front. Threshold gates on best score, never filters sources. Prompt: short system + rules after sources (small-model friendly) |
 
-Rules: only `app.py` wires dependencies; modules accept them. Backend binds loopback only.
+Rules: only entry points (`app.py`, the eval CLI) wire dependencies; modules accept them. Backend binds loopback only.
 Config is read from outside the repo (`%LOCALAPPDATA%\LocalRAG\config.toml` or `LOCALRAG_CONFIG`).
 Tests: `tests/`, through each module's interface. Run: `uv run pytest` (tests marked `ollama` run only when Ollama has the configured models).

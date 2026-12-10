@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -14,6 +15,17 @@ CHAT_TIMEOUT_S = 300  # first token can be slow while the model loads
 EMBED_TIMEOUT_S = 120
 LIST_TIMEOUT_S = 5
 
+# Failures while reading a reply that has already started (dropped connection, stall, garbage).
+_READ_ERRORS = (
+    TimeoutError,
+    ConnectionError,
+    urllib.error.URLError,
+    http.client.HTTPException,
+    ValueError,  # includes json.JSONDecodeError
+    KeyError,
+    TypeError,
+)
+
 
 def _open(url: str, payload: dict[str, Any] | None, timeout: float, model: str | None = None):
     data = json.dumps(payload).encode() if payload is not None else None
@@ -21,17 +33,35 @@ def _open(url: str, payload: dict[str, Any] | None, timeout: float, model: str |
     try:
         return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as e:
-        body = e.read().decode(errors="replace")
+        with e:
+            body = e.read().decode(errors="replace")
         if e.code == 404 and model and "not found" in body.lower():
             raise ModelNotFound(
                 f"Ollama doesn't have the model '{model}'. Run: ollama pull {model}"
             ) from e
-        raise LLMUnavailable(f"Ollama returned HTTP {e.code}: {body[:200]}") from e
+        raise LLMUnavailable(
+            f"Ollama couldn't handle the request ({_detail(body, e.code)}). "
+            "Try again; if it keeps failing, restart Ollama or pick a smaller model in config."
+        ) from e
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         base = url.split("/api/")[0]
         raise LLMUnavailable(
             f"Can't reach Ollama at {base} ({getattr(e, 'reason', e)}). Is Ollama running?"
         ) from e
+
+
+def _detail(body: str, code: int) -> str:
+    try:
+        return str(json.loads(body)["error"])[:200]
+    except (ValueError, KeyError, TypeError):
+        return f"HTTP {code}"
+
+
+def _lost(e: Exception) -> LLMUnavailable:
+    return LLMUnavailable(
+        f"Lost the connection to Ollama while it was replying ({type(e).__name__}). "
+        "Try again; if it keeps happening, restart Ollama."
+    )
 
 
 class OllamaChat:
@@ -52,14 +82,17 @@ class OllamaChat:
                         continue
                     event = json.loads(line)
                     if "error" in event:
-                        raise LLMUnavailable(f"Ollama error: {event['error']}")
+                        raise LLMUnavailable(
+                            f"Ollama stopped with an error: {event['error']}. "
+                            "Try again; if it keeps failing, restart Ollama."
+                        )
                     piece = event.get("message", {}).get("content", "")
                     if piece:
                         yield piece
                     if event.get("done"):
                         return
-            except (TimeoutError, ConnectionError, urllib.error.URLError) as e:
-                raise LLMUnavailable(f"Lost connection to Ollama mid-reply ({e}).") from e
+            except _READ_ERRORS as e:
+                raise _lost(e) from e
 
 
 class OllamaEmbedder:
@@ -72,11 +105,16 @@ class OllamaEmbedder:
             return []
         payload = {"model": self.name, "input": list(texts)}
         with _open(f"{self.base_url}/api/embed", payload, EMBED_TIMEOUT_S, self.name) as resp:
-            vectors = json.loads(resp.read())["embeddings"]
-        return [[float(x) for x in v] for v in vectors]
+            try:
+                return [[float(x) for x in v] for v in json.loads(resp.read())["embeddings"]]
+            except _READ_ERRORS as e:
+                raise _lost(e) from e
 
 
 def ollama_models(base_url: str) -> list[str]:
     """Names of the models installed in Ollama (e.g. 'llama3.2:latest')."""
     with _open(f"{base_url.rstrip('/')}/api/tags", None, LIST_TIMEOUT_S) as resp:
-        return [m["name"] for m in json.loads(resp.read()).get("models", [])]
+        try:
+            return [m["name"] for m in json.loads(resp.read()).get("models", [])]
+        except _READ_ERRORS as e:
+            raise _lost(e) from e

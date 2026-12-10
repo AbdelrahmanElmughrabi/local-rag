@@ -26,7 +26,7 @@ class AddVault(BaseModel):
 
 class NewConversation(BaseModel):
     scope: list[str] | None = None
-    title: str | None = None
+    title: NonEmpty | None = None
 
 
 class EditConversation(BaseModel):

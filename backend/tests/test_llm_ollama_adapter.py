@@ -31,6 +31,17 @@ class _Stub(BaseHTTPRequestHandler):
         type(self).last_request = req
         if req["model"] == "missing":
             self._send(404, json.dumps({"error": "model 'missing' not found"}))
+        elif req["model"] == "oom":
+            self._send(500, json.dumps({"error": "model requires more system memory"}))
+        elif req["model"] == "garbage":
+            self._send(200, "not json at all")
+        elif req["model"] == "cut":  # promises more bytes than it sends, then hangs up
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b'{"embeddings": [[0.1,')
+            self.wfile.flush()
+            self.close_connection = True
         elif self.path == "/api/chat":
             lines = [
                 {"message": {"role": "assistant", "content": "Hel"}, "done": False},
@@ -80,3 +91,16 @@ def test_unreachable_server_is_llm_unavailable():
         list(OllamaChat("http://127.0.0.1:1", "m").stream([Message("user", "x")]))
     with pytest.raises(LLMUnavailable):
         ollama_models("http://127.0.0.1:1")
+
+
+def test_server_error_is_readable_with_a_fix(stub_url):
+    with pytest.raises(LLMUnavailable, match="more system memory.*restart Ollama"):
+        OllamaEmbedder(stub_url, "oom").embed(["x"])
+
+
+@pytest.mark.parametrize("model", ["garbage", "cut"])
+def test_broken_replies_are_llm_unavailable(stub_url, model):
+    with pytest.raises(LLMUnavailable, match="Lost the connection"):
+        OllamaEmbedder(stub_url, model).embed(["x"])
+    with pytest.raises(LLMUnavailable, match="Lost the connection"):
+        list(OllamaChat(stub_url, model).stream([Message("user", "hi")]))

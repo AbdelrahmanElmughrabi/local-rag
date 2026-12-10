@@ -12,6 +12,6 @@ Keep it current while developing:
 
 ## In this repo
 - **Decisions** → ADRs in `docs/adr/` (`NNNN-slug.md`), the only home for decisions. Then add a row to `02 Decisions/Decision Log.md` in the notes repo (link, don't copy) and tick it in `Open Questions.md`.
-- **Specs and tickets** → `docs/specs/` or GitHub issues.
+- **Specs and tickets** → `docs/specs/` or GitHub issues. **Terms** → `GLOSSARY.md`.
 - **Module context** → `backend/CONTEXT.md`, `web/CONTEXT.md`.
 - Keep it sanitized: this repo is meant to go public (no personal details, real vault paths or private eval content).

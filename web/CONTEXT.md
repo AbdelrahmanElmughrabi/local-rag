@@ -12,4 +12,5 @@ Main view: React + TypeScript + Vite. Talks only to the backend API at `/api/...
 | `src/components/` | `Sidebar`, `ChatView` (streaming, Stop, mode toggle), `Answer` (citations, sources, not-found, general label, errors), `ScopePicker`, `VaultsView` (add/sync/remove + sync report), `StatusBanner`, `ErrorNote` |
 
 Rules: no logic the backend already has; UI logic worth testing lives in `src/lib` (pure) with `*.test.ts` beside it.
+Contracts: `../contracts/` (`routes.json`, `ask-stream.json`) is the shared HTTP/SSE source of truth checked by `src/lib/contracts.test.ts` and `backend/tests/test_contracts.py`.
 Run: `npm run dev` (proxy to 127.0.0.1:8765) · `npm test` · `npm run typecheck` · `npm run build`.

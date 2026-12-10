@@ -21,3 +21,4 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 Rules: only entry points (`app.py`, the eval CLI) wire dependencies; modules accept them. Backend binds loopback only.
 Config is read from outside the repo (`%LOCALAPPDATA%\LocalRAG\config.toml` or `LOCALRAG_CONFIG`).
 Tests: `tests/`, through each module's interface. Run: `uv run pytest` (tests marked `ollama` run only when Ollama has the configured models).
+Contracts: `../contracts/` (`routes.json`, `ask-stream.json`) is the shared HTTP/SSE source of truth checked by `tests/test_contracts.py` and `web/src/lib/contracts.test.ts`.

@@ -1,0 +1,64 @@
+{
+  "method": "POST",
+  "path": "/api/conversations/{conversation_id}/ask",
+  "request": {
+    "question": "How much sun do tomatoes need?",
+    "mode": "grounded"
+  },
+  "sequences": {
+    "grounded": [
+      {
+        "event": "token",
+        "data": { "text": "Tomatoes need full sun " }
+      },
+      {
+        "event": "token",
+        "data": { "text": "[2, 6]." }
+      },
+      {
+        "event": "citations",
+        "data": {
+          "citations": [
+            {
+              "number": 2,
+              "vault_id": "v1",
+              "path": "Note2.md",
+              "title": "Note2",
+              "heading_path": ["Note2"]
+            },
+            {
+              "number": 6,
+              "vault_id": "v1",
+              "path": "Note6.md",
+              "title": "Note6",
+              "heading_path": ["Note6"]
+            }
+          ]
+        }
+      },
+      {
+        "event": "done",
+        "data": { "message_id": 2 }
+      }
+    ],
+    "not_found": [
+      {
+        "event": "not_found",
+        "data": {}
+      },
+      {
+        "event": "done",
+        "data": { "message_id": 2 }
+      }
+    ],
+    "error": [
+      {
+        "event": "error",
+        "data": {
+          "kind": "no_vaults",
+          "message": "No Vaults are registered yet. Add one in Vaults."
+        }
+      }
+    ]
+  }
+}

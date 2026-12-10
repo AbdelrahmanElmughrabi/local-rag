@@ -70,6 +70,8 @@ class Library:
         self._index = index
         self._locks_guard = threading.Lock()
         self._sync_locks: dict[str, threading.Lock] = {}
+        self._progress_lock = threading.Lock()
+        self._progress: dict[str, tuple[int, int]] = {}
         with self._db() as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS vaults ("
@@ -144,6 +146,21 @@ class Library:
 
     # --- sync -------------------------------------------------------------------
 
+    def progress(self, vault_id: str) -> dict[str, int] | None:
+        with self._progress_lock:
+            entry = self._progress.get(vault_id)
+        if entry is None:
+            return None
+        return {"done": entry[0], "total": entry[1]}
+
+    def _set_progress(self, vault_id: str, done: int, total: int) -> None:
+        with self._progress_lock:
+            self._progress[vault_id] = (done, total)
+
+    def _clear_progress(self, vault_id: str) -> None:
+        with self._progress_lock:
+            self._progress.pop(vault_id, None)
+
     def sync_all(self) -> list[SyncReport]:
         reports = []
         for v in self.vaults():
@@ -171,39 +188,46 @@ class Library:
         known = self._index.note_hashes(vault_id)
         seen: set[str] = set()
         aborted = False
+        files = list(self._note_files(root))
+        total = len(files)
+        self._set_progress(vault_id, 0, total)
+        try:
+            for done, (rel, file) in enumerate(files, start=1):
+                seen.add(rel)
+                try:
+                    raw = file.read_bytes()
+                    digest = hashlib.sha256(raw).hexdigest()
+                    if known.get(rel) == digest:
+                        report.unchanged += 1
+                        continue
+                    parsed = parse_note(raw.decode("utf-8", errors="replace"), rel)
+                    self._index.put_note(vault_id, rel, digest, parsed)
+                    (report.updated if rel in known else report.added).append(rel)
+                except IndexNeedsRebuild:
+                    raise  # systemic: stop, the user has to rebuild first
+                except LLMError as e:
+                    if not report.added and not report.updated:
+                        raise  # model down from the start: abort so caller sees 503
+                    report.errors.append((rel, str(e)))
+                    aborted = True
+                    break
+                except Exception as e:
+                    report.errors.append((rel, _readable(e)))
+                finally:
+                    self._set_progress(vault_id, done, total)
 
-        for rel, file in self._note_files(root):
-            seen.add(rel)
-            try:
-                raw = file.read_bytes()
-                digest = hashlib.sha256(raw).hexdigest()
-                if known.get(rel) == digest:
-                    report.unchanged += 1
-                    continue
-                parsed = parse_note(raw.decode("utf-8", errors="replace"), rel)
-                self._index.put_note(vault_id, rel, digest, parsed)
-                (report.updated if rel in known else report.added).append(rel)
-            except IndexNeedsRebuild:
-                raise  # systemic: stop, the user has to rebuild first
-            except LLMError as e:
-                if not report.added and not report.updated:
-                    raise  # model down from the start: abort so caller sees 503
-                report.errors.append((rel, str(e)))
-                aborted = True
-                break
-            except Exception as e:
-                report.errors.append((rel, _readable(e)))
+            if not aborted:
+                for rel in sorted(set(known) - seen):
+                    self._index.remove_note(vault_id, rel)
+                    report.removed.append(rel)
 
-        if not aborted:
-            for rel in sorted(set(known) - seen):
-                self._index.remove_note(vault_id, rel)
-                report.removed.append(rel)
-
-        if report.added or report.updated or report.removed:
-            self._index.optimize()
-        if not aborted:
-            with self._db() as db:
-                db.execute("UPDATE vaults SET last_sync = ? WHERE id = ?", (_now(), vault_id))
+            if report.added or report.updated or report.removed:
+                self._index.optimize()
+            if not aborted:
+                with self._db() as db:
+                    db.execute("UPDATE vaults SET last_sync = ? WHERE id = ?", (_now(), vault_id))
+        finally:
+            self._clear_progress(vault_id)
         report.seconds = round(time.monotonic() - started, 2)
         return report
 

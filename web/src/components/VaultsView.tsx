@@ -1,21 +1,38 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatAutoSync } from "../lib/answer";
 import { api } from "../lib/api";
+import { pollDelay, progressLabel, progressPercent } from "../lib/progress";
 import type { AutoSyncStatus, SyncReport, Vault } from "../lib/types";
 import { ErrorNote, errorText } from "./ErrorNote";
 
 interface Props {
   vaults: Vault[];
   autoSync?: AutoSyncStatus;
+  onRefreshVaults: () => Promise<void>;
   onChanged: () => Promise<void>;
 }
 
-export function VaultsView({ vaults, autoSync, onChanged }: Props) {
+export function VaultsView({ vaults, autoSync, onRefreshVaults, onChanged }: Props) {
   const [path, setPath] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set()); // vault ids being synced, or "all" / "add"
   const [reports, setReports] = useState<Record<string, SyncReport>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const inFlight = useRef(false);
+  const refreshRef = useRef(onRefreshVaults);
+  refreshRef.current = onRefreshVaults;
+  const delay = pollDelay(vaults, busy.size > 0);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      void refreshRef.current().finally(() => {
+        inFlight.current = false;
+      });
+    }, delay);
+    return () => window.clearInterval(id);
+  }, [delay]);
 
   function mark(key: string, on: boolean) {
     setBusy((b) => {
@@ -149,6 +166,23 @@ export function VaultsView({ vaults, autoSync, onChanged }: Props) {
                     </button>
                   </div>
                 </div>
+                {v.sync_progress && (
+                  <div className="sync-progress">
+                    <div className="muted small">{progressLabel(v.sync_progress)}</div>
+                    <div
+                      className="sync-progress-track"
+                      role="progressbar"
+                      aria-valuenow={v.sync_progress.done}
+                      aria-valuemin={0}
+                      aria-valuemax={v.sync_progress.total}
+                    >
+                      <div
+                        className="sync-progress-fill"
+                        style={{ width: `${progressPercent(v.sync_progress)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
                 {errors[v.id] && <ErrorNote message={errors[v.id]} />}
                 {reports[v.id] && <SyncReportCard report={reports[v.id]} />}
               </li>

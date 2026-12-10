@@ -1,5 +1,10 @@
 // Shapes returned by the backend API (see backend/CONTEXT.md).
 
+export interface SyncProgress {
+  done: number;
+  total: number;
+}
+
 export interface Vault {
   id: string;
   name: string;
@@ -7,6 +12,7 @@ export interface Vault {
   added_at: string;
   last_sync: string | null;
   note_count: number;
+  sync_progress: SyncProgress | null;
 }
 
 export interface SyncReport {

@@ -16,12 +16,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
+from localrag import __version__
 from localrag.config import Config, ConfigError, load_config
 
 NOT_RUNNING_MESSAGE = "Local RAG isn't running; start it with start.cmd"
@@ -198,6 +200,7 @@ class LocalRagClient:
         hits = self._json("GET", f"/api/search?{urllib.parse.urlencode(params)}")
         return [
             {
+                "rank": rank,
                 "vault_id": h["vault_id"],
                 "title": h["title"],
                 "path": h["path"],
@@ -205,7 +208,7 @@ class LocalRagClient:
                 "score": round(float(h["score"]), 4),
                 "snippet": _snippet(h.get("text", "")),
             }
-            for h in hits
+            for rank, h in enumerate(hits, start=1)
         ]
 
     def ask(self, question: str, vault_id: str | None = None) -> dict[str, Any]:
@@ -277,6 +280,7 @@ def create_mcp_server(
     rag = client or LocalRagClient(base_url or base_url_from_config(Config()))
     server = MCPServer(
         "local-rag",
+        version=__version__,
         instructions="Read-only access to the user's local Obsidian vaults via Local RAG.",
     )
 
@@ -287,14 +291,30 @@ def create_mcp_server(
 
     @server.tool(annotations=_READ_ONLY)
     def search_notes(
-        query: str, vault_id: str | None = None, limit: int = 8
+        query: Annotated[str, Field(description="What to look for, in plain words or keywords.")],
+        vault_id: Annotated[
+            str | None,
+            Field(description="Search only this vault (an id from list_vaults); omit for all."),
+        ] = None,
+        limit: Annotated[int, Field(description="How many hits to return, 1-50.")] = 8,
     ) -> list[dict[str, Any]]:
-        """Search indexed notes using hybrid keyword + vector search."""
+        """Search the indexed notes (hybrid keyword + meaning search) and return the
+        matching note sections, best match first. Each hit has its rank, vault_id, note
+        title, path inside the vault, heading, a short snippet, and score (semantic
+        similarity 0-1; the order also weighs keyword matches)."""
         return rag.search_notes(query, vault_id=vault_id, limit=limit)
 
     @server.tool(annotations=_READ_ONLY)
-    def ask(question: str, vault_id: str | None = None) -> dict[str, Any]:
-        """Ask a grounded question over your notes and return the answer with citations."""
+    def ask(
+        question: Annotated[str, Field(description="The question, in plain words.")],
+        vault_id: Annotated[
+            str | None,
+            Field(description="Answer only from this vault (id from list_vaults); omit for all."),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Ask a question that the local model answers only from the user's notes, with
+        numbered citations ([1], [2]) pointing to the source notes. Slower than
+        search_notes (seconds). not_found is true when the notes don't contain the answer."""
         return rag.ask(question, vault_id=vault_id)
 
     return server

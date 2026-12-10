@@ -98,7 +98,7 @@ def test_search_notes_returns_hits_and_respects_vault_and_limit(tmp_path: Path):
     hits = rag.search_notes("Tomatoes", limit=5)
     assert len(hits) >= 1
     first = hits[0]
-    assert set(first) == {"vault_id", "title", "path", "heading", "score", "snippet"}
+    assert set(first) == {"rank", "vault_id", "title", "path", "heading", "score", "snippet"}
     assert isinstance(first["score"], float)
     assert len(first["snippet"]) <= 300
 
@@ -185,3 +185,32 @@ def test_mcp_server_registers_only_read_only_tools_and_executes(tmp_path: Path):
     ask_res = asyncio.run(server.call_tool("ask", {"question": "How much sun?"}))
     assert not ask_res.is_error
     assert tc.get("/api/conversations").json() == []
+
+
+def test_tool_parameters_are_described_for_clients(tmp_path: Path):
+    _, _, server = make_env(tmp_path, [])
+    tools = {t.name: t for t in asyncio.run(server.list_tools())}
+    for name, params in {
+        "search_notes": ["query", "vault_id", "limit"],
+        "ask": ["question", "vault_id"],
+    }.items():
+        props = tools[name].input_schema["properties"]
+        for p in params:
+            assert props[p].get("description"), f"{name}.{p} has no description"
+    vault_param = tools["search_notes"].input_schema["properties"]["vault_id"]
+    assert "list_vaults" in vault_param["description"]
+    assert "best match first" in (tools["search_notes"].description or "")
+
+
+def test_search_hits_carry_rank_in_order(tmp_path: Path):
+    tc, rag, _ = make_env(tmp_path, [])
+    add_and_sync(tc, make_vault(tmp_path / "V"))
+    hits = rag.search_notes("tomatoes")
+    assert [h["rank"] for h in hits] == list(range(1, len(hits) + 1))
+
+
+def test_server_reports_package_version(tmp_path: Path):
+    from localrag import __version__
+
+    _, _, server = make_env(tmp_path, [])
+    assert server.version == __version__

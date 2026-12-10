@@ -1,5 +1,5 @@
 @echo off
-rem Start Local RAG and open it in its own window. Double-click or run from a terminal.
+rem Start Local RAG and open it in your browser. Double-click or run from a terminal.
 where uv >nul 2>nul || (
   echo uv was not found. Install it: https://docs.astral.sh/uv/getting-started/installation/
   pause

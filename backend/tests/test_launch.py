@@ -1,4 +1,4 @@
-"""Launch helpers: UI build decisions, browser lookup, app-mode command, readiness wait."""
+"""Launch helpers: UI build decisions, opening the browser, readiness wait."""
 
 from __future__ import annotations
 
@@ -12,10 +12,7 @@ import pytest
 from localrag import launch
 from localrag.launch import (
     LaunchError,
-    app_command,
-    browser_candidates,
     ensure_ui_built,
-    find_browser,
     open_when_ready,
     open_window,
     ui_needs_build,
@@ -107,53 +104,10 @@ def test_missing_npm_with_stale_build_warns_and_continues(tmp_path):
     assert "npm was not found" in logs[0]
 
 
-def test_windows_candidates_prefer_edge():
-    env = {"ProgramFiles(x86)": r"C:\PF86", "ProgramFiles": r"C:\PF", "LOCALAPPDATA": r"C:\LA"}
-    c = browser_candidates("win32", env)
-    assert c[0] == str(Path(r"C:\PF86") / r"Microsoft\Edge\Application\msedge.exe")
-    assert any(x.endswith("chrome.exe") for x in c)
-    assert c.index(next(x for x in c if x.endswith("chrome.exe"))) > 2
-
-
-def test_windows_env_names_are_case_insensitive():
-    # os.environ upper-cases names on Windows; the user's shell may not.
-    c = browser_candidates("win32", {"PROGRAMFILES(X86)": r"C:\PF86"})
-    assert c[0] == str(Path(r"C:\PF86") / r"Microsoft\Edge\Application\msedge.exe")
-
-
-def test_linux_candidates_are_path_names():
-    assert "chromium" in browser_candidates("linux", {})
-
-
-def test_find_browser_checks_files_and_path():
-    assert (
-        find_browser(
-            [r"C:\no\msedge.exe", "chromium"],
-            which=lambda n: "/usr/bin/" + n,
-            exists=lambda _: False,
-        )
-        == "/usr/bin/chromium"
-    )
-    assert find_browser([r"C:\yes\msedge.exe"], exists=lambda _: True) == r"C:\yes\msedge.exe"
-    assert find_browser(["nothing"], which=lambda _: None) is None
-
-
-def test_app_command_uses_app_mode():
-    cmd = app_command("msedge", "http://127.0.0.1:8765/")
-    assert cmd[:2] == ["msedge", "--app=http://127.0.0.1:8765/"]
-
-
-def test_open_window_falls_back_to_a_tab_without_chromium(monkeypatch):
-    monkeypatch.setattr(launch, "find_browser", lambda _c: None)
+def test_open_window_uses_the_default_browser():
     opened: list[str] = []
-    open_window("http://x/", fallback=opened.append, log=lambda _: None)
+    open_window("http://x/", opener=opened.append)
     assert opened == ["http://x/"]
-
-
-def test_open_window_launches_app_mode():
-    launched: list[list[str]] = []
-    open_window("http://x/", browser="edge", popen=lambda cmd, **_: launched.append(cmd))
-    assert launched == [app_command("edge", "http://x/")]
 
 
 def test_open_when_ready_waits_for_the_server():

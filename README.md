@@ -21,14 +21,14 @@ git clone <this repo>
 cd local-rag
 start.cmd
 ```
-`start.cmd` (Windows; double-click works too) builds the UI if needed, starts the backend and opens Local RAG in its own borderless window (Edge or Chrome app mode; a normal browser tab if neither is installed). Close the console window to stop it. Running it again while the app is running just opens another window. On Linux use `./start.sh` (not tested yet).
+`start.cmd` (Windows; double-click works too) builds the UI if needed, starts the backend and opens Local RAG in your default browser. Close the console window to stop it. Running it again while the app is running just opens it again. On Linux use `./start.sh` (not tested yet).
 
 Then: **Vaults** → paste the path of an Obsidian vault folder → **Add** (it is indexed right away) → **New chat**.
 
 The same from a terminal:
 ```
 cd backend
-uv run python -m localrag --app   # build UI if needed + open window
+uv run python -m localrag --app   # build UI if needed + open in browser
 uv run python -m localrag         # backend only, at http://127.0.0.1:8765
 ```
 

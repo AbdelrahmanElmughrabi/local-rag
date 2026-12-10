@@ -1,5 +1,5 @@
 """App launch helpers for `python -m localrag --app`: build the Main view when it is missing or
-out of date, and open it in a borderless browser window (Edge/Chrome app mode).
+out of date, and open it in the default browser.
 
 Only the entry point (`__main__`) calls these; nothing else in the backend depends on them.
 """
@@ -7,10 +7,8 @@ Only the entry point (`__main__`) calls these; nothing else in the backend depen
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
-import sys
 import threading
 import time
 import urllib.request
@@ -19,7 +17,6 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
-WINDOW_SIZE = "1100,800"
 UI_SOURCES = ("src", "index.html", "package.json", "package-lock.json", "vite.config.ts")
 
 
@@ -77,63 +74,12 @@ def ensure_ui_built(
             raise LaunchError(f"'npm {' '.join(cmd[1:])}' failed in {web_dir} (see output above).")
 
 
-# --- borderless window --------------------------------------------------------------
+# --- browser ------------------------------------------------------------------------
 
 
-def browser_candidates(
-    platform: str = sys.platform, env: dict[str, str] | None = None
-) -> list[str]:
-    """Chromium-based browsers that support `--app`, most preferred first."""
-    env = {k.upper(): v for k, v in (os.environ if env is None else env).items()}
-    if platform == "win32":
-        roots = [env.get(k) for k in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA")]
-        rels = [
-            r"Microsoft\Edge\Application\msedge.exe",
-            r"Google\Chrome\Application\chrome.exe",
-        ]
-        return [str(Path(root) / rel) for rel in rels for root in roots if root]
-    # #linux-port: names on PATH (macOS isn't a target)
-    return [
-        "microsoft-edge",
-        "microsoft-edge-stable",
-        "google-chrome",
-        "chromium",
-        "chromium-browser",
-    ]
-
-
-def find_browser(
-    candidates: Iterable[str],
-    which: Callable[[str], str | None] = shutil.which,
-    exists: Callable[[str], bool] = os.path.isfile,
-) -> str | None:
-    for c in candidates:
-        if os.path.isabs(c):
-            if exists(c):
-                return c
-        elif found := which(c):
-            return found
-    return None
-
-
-def app_command(browser: str, url: str) -> list[str]:
-    # The user's normal profile: shares the running browser's processes (less RAM).
-    return [browser, f"--app={url}", f"--window-size={WINDOW_SIZE}"]
-
-
-def open_window(
-    url: str,
-    browser: str | None = None,
-    popen: Callable[..., object] = subprocess.Popen,
-    fallback: Callable[[str], object] = webbrowser.open,
-    log: Callable[[str], None] = print,
-) -> None:
-    browser = browser or find_browser(browser_candidates())
-    if browser is None:
-        log("No Edge/Chrome found for a borderless window; opening a normal browser tab.")
-        fallback(url)
-        return
-    popen(app_command(browser, url), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def open_window(url: str, opener: Callable[[str], object] = webbrowser.open) -> None:
+    """Open the app in the user's default browser (a tab, not a separate profile)."""
+    opener(url)
 
 
 # --- server readiness ---------------------------------------------------------------

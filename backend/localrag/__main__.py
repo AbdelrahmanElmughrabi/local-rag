@@ -1,8 +1,8 @@
 """Run Local RAG.
 
 `uv run python -m localrag`        backend only (serves the built UI if present)
-`uv run python -m localrag --app`  also build the UI if needed and open a borderless window;
-                                   if the app is already running, just open a window
+`uv run python -m localrag --app`  also build the UI if needed and open it in the default
+                                   browser; if the app is already running, just open it
 """
 
 from __future__ import annotations
@@ -20,7 +20,9 @@ from localrag.launch import LaunchError, ensure_ui_built, is_running, open_when_
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m localrag", description="Run Local RAG.")
     parser.add_argument(
-        "--app", action="store_true", help="build the UI if needed and open it in its own window"
+        "--app",
+        action="store_true",
+        help="build the UI if needed and open it in the default browser",
     )
     args = parser.parse_args(argv)
 
@@ -34,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     base_url = f"http://{host}:{config.port}"
     if args.app:
         if is_running(base_url):
-            print(f"Local RAG is already running at {base_url}; opening a window.")
+            print(f"Local RAG is already running at {base_url}; opening it.")
             open_window(base_url + "/")
             return 0
         try:

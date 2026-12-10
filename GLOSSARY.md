@@ -9,7 +9,7 @@ An Obsidian folder the user has registered as a place the app reads **Notes** fr
 _Avoid_: folder, source, library
 
 **Note**:
-One Markdown file inside a **Vault**, identified by its path relative to that **Vault**.
+One Markdown, PDF or text file inside a **Vault**, identified by its path relative to that **Vault**.
 _Avoid_: document, file, page
 
 **Chunk**:

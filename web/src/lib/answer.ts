@@ -33,7 +33,9 @@ function deepestHeading(headingPath?: string[], title?: string): string | undefi
   return cleaned || undefined;
 }
 
-/** obsidian:// link that opens a Note (and its deepest heading when present) by absolute path. */
+const PDF_PAGE = /^Page (\d+)$/;
+
+/** obsidian:// link that opens a Note (and its deepest heading or PDF page when present) by absolute path. */
 export function obsidianUrl(vaultPath: string, notePath: string, headingPath?: string[], title?: string): string {
   const windows = vaultPath.includes("\\");
   const sep = windows ? "\\" : "/";
@@ -41,7 +43,9 @@ export function obsidianUrl(vaultPath: string, notePath: string, headingPath?: s
   const rel = windows ? notePath.replace(/\//g, "\\") : notePath;
   const abs = base + sep + rel;
   const heading = deepestHeading(headingPath, title);
-  return `obsidian://open?path=${encodeURIComponent(heading ? `${abs}#${heading}` : abs)}`;
+  const pageMatch = heading && notePath.toLowerCase().endsWith(".pdf") ? heading.match(PDF_PAGE) : null;
+  const anchor = pageMatch ? `page=${pageMatch[1]}` : heading;
+  return `obsidian://open?path=${encodeURIComponent(anchor ? `${abs}#${anchor}` : abs)}`;
 }
 
 interface MdNode {

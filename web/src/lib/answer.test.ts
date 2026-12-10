@@ -62,6 +62,17 @@ describe("obsidianUrl", () => {
       "obsidian://open?path=" + encodeURIComponent("/vault/note.md"),
     );
   });
+  it("appends #page=N for PDF notes with a Page N heading", () => {
+    expect(obsidianUrl("/vault", "papers/study.pdf", ["Study", "Page 4"], "Study")).toBe(
+      "obsidian://open?path=" + encodeURIComponent("/vault/papers/study.pdf#page=4"),
+    );
+    expect(obsidianUrl("C:\\Vaults\\V", "SCAN.PDF", ["Page 12"], "Other")).toBe(
+      "obsidian://open?path=" + encodeURIComponent("C:\\Vaults\\V\\SCAN.PDF#page=12"),
+    );
+    expect(obsidianUrl("/vault", "note.md", ["Page 4"], "Note")).toBe(
+      "obsidian://open?path=" + encodeURIComponent("/vault/note.md#Page 4"),
+    );
+  });
 });
 
 it("citationLabel joins title and headings", () => {

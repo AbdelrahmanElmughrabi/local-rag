@@ -45,6 +45,7 @@ class ParsedNote:
     tags: set[str] = field(default_factory=set)
     links: set[str] = field(default_factory=set)
     chunks: list[Chunk] = field(default_factory=list)
+    warning: str | None = None
 
 
 def parse_note(text: str, path: str) -> ParsedNote:
@@ -53,7 +54,7 @@ def parse_note(text: str, path: str) -> ParsedNote:
         return _parse(text, stem)
     except Exception:  # pragma: no cover - safety net; tests try hard to never get here
         plain = _normalize(text)
-        pieces = _split_long(plain.strip()) if plain.strip() else []
+        pieces = split_long(plain.strip()) if plain.strip() else []
         return ParsedNote(title=stem, chunks=[Chunk([], p, i) for i, p in enumerate(pieces)])
 
 
@@ -225,7 +226,7 @@ def _build_chunks(sections: list[tuple[list[str], str]]) -> list[Chunk]:
 
     chunks: list[Chunk] = []
     for item in merged:
-        for piece in _split_long(item["text"]):
+        for piece in split_long(item["text"]):
             chunks.append(Chunk(list(item["path"]), piece, len(chunks)))
     return chunks
 
@@ -273,7 +274,7 @@ def _hard_split(block: str) -> list[str]:
     return [p for p in out if p.strip()]
 
 
-def _split_long(text: str) -> list[str]:
+def split_long(text: str) -> list[str]:
     if len(text) <= MAX_CHARS:
         return [text]
     out, cur = [], ""

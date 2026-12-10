@@ -1,4 +1,4 @@
-# Personal / private — never in the core repo (decision 010)
+# Personal / private — never in the core repo (docs/adr/0010). Design notes live in the separate local-rag-notes repo.
 /vault/
 config.toml
 eval/private/

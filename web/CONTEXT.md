@@ -1,6 +1,6 @@
 # web — context
 
-Main view: React + TypeScript + Vite. Talks only to the backend API at `/api/...` (see `backend/CONTEXT.md`); built into `web/dist`, which the backend serves. Layout and UX: vault note *011 Main view layout and UX*.
+Main view: React + TypeScript + Vite. Talks only to the backend API at `/api/...` (see `backend/CONTEXT.md`); built into `web/dist`, which the backend serves. Layout and UX: `docs/adr/0011-main-view-layout.md`.
 
 | File | Role |
 |---|---|

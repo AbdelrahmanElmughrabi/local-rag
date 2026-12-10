@@ -23,13 +23,63 @@ export function splitCitations(text: string, citations: Citation[]): Segment[] {
   return out;
 }
 
-/** obsidian:// link that opens a Note by absolute path. */
-export function obsidianUrl(vaultPath: string, notePath: string): string {
+const UNSAFE_HEADING = /[#|^:%[\]]/g;
+
+function deepestHeading(headingPath?: string[], title?: string): string | undefined {
+  if (!headingPath || headingPath.length === 0) return undefined;
+  const sections = title !== undefined && headingPath[0] === title ? headingPath.slice(1) : headingPath;
+  if (sections.length === 0) return undefined;
+  const cleaned = sections[sections.length - 1].replace(UNSAFE_HEADING, "").replace(/\s+/g, " ").trim();
+  return cleaned || undefined;
+}
+
+/** obsidian:// link that opens a Note (and its deepest heading when present) by absolute path. */
+export function obsidianUrl(vaultPath: string, notePath: string, headingPath?: string[], title?: string): string {
   const windows = vaultPath.includes("\\");
   const sep = windows ? "\\" : "/";
   const base = vaultPath.replace(/[\\/]+$/, "");
   const rel = windows ? notePath.replace(/\//g, "\\") : notePath;
-  return `obsidian://open?path=${encodeURIComponent(base + sep + rel)}`;
+  const abs = base + sep + rel;
+  const heading = deepestHeading(headingPath, title);
+  return `obsidian://open?path=${encodeURIComponent(heading ? `${abs}#${heading}` : abs)}`;
+}
+
+interface MdNode {
+  type: string;
+  value?: string;
+  children?: MdNode[];
+  data?: Record<string, unknown>;
+}
+
+const SKIP_CITE_PARENTS = new Set(["code", "inlineCode", "link", "linkReference", "definition", "html"]);
+
+function transformCitations(node: MdNode): void {
+  if (!node.children || SKIP_CITE_PARENTS.has(node.type)) return;
+  const next: MdNode[] = [];
+  for (const child of node.children) {
+    if (child.type === "text" && typeof child.value === "string") {
+      const segs = splitCitations(child.value, []);
+      if (segs.length === 1 && segs[0].kind === "text") {
+        next.push(child);
+      } else {
+        for (const s of segs) {
+          if (s.kind === "text") next.push({ type: "text", value: s.text });
+          else next.push({ type: "citation", data: { hName: "sup", hProperties: { "data-cite": String(s.number) } } });
+        }
+      }
+    } else {
+      transformCitations(child);
+      next.push(child);
+    }
+  }
+  node.children = next;
+}
+
+/** Remark plugin that turns [n] / [n, m] prose markers into <sup data-cite="n"> nodes. */
+export function remarkCitations() {
+  return (tree: MdNode) => {
+    transformCitations(tree);
+  };
 }
 
 /** "Note title › Heading › Sub" for a Citation. */

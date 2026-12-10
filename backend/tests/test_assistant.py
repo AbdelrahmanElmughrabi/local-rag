@@ -1,0 +1,232 @@
+import pytest
+
+from localrag.assistant import Assistant, Citations, Done, Error, NotFound, Token
+from localrag.conversations import ConversationNotFound, Conversations
+from localrag.index import Index
+from localrag.llm import LLMUnavailable
+from localrag.llm.fake import FakeChat, FakeEmbedder
+from localrag.notes import parse_note
+
+GARDEN = """# Garden
+## Tomatoes
+Tomatoes need full sun, deep watering and a sturdy cage for support.
+## Basil
+Basil grows well next to tomatoes and hates cold nights.
+"""
+TAXES = "# Taxes\nKeep receipts for deductions and file the yearly return before the deadline.\n"
+
+
+def is_rewrite(msgs):
+    return "standalone question" in msgs[0].content.lower()
+
+
+@pytest.fixture
+def world(tmp_path):
+    index = Index(tmp_path / "idx", FakeEmbedder())
+    index.put_note("v1", "Garden.md", "h", parse_note(GARDEN, "Garden.md"))
+    index.put_note("v2", "Taxes.md", "h", parse_note(TAXES, "Taxes.md"))
+    convs = Conversations(tmp_path / "data")
+    vaults = {"v1", "v2"}
+    return index, convs, vaults
+
+
+def make(world, chat, threshold=0.1):
+    index, convs, vaults = world
+    return Assistant(index, convs, chat, lambda: set(vaults), threshold=threshold)
+
+
+def run(assistant, cid, q, mode="grounded"):
+    return list(assistant.ask(cid, q, mode))
+
+
+def answer_text(events):
+    return "".join(e.text for e in events if isinstance(e, Token))
+
+
+def test_grounded_answer_streams_and_cites(world):
+    chat = FakeChat(["Tomatoes need full sun [1]."])
+    a = make(world, chat)
+    cid = world[1].create().id
+    events = run(a, cid, "How much sun do tomatoes need?")
+
+    assert answer_text(events) == "Tomatoes need full sun [1]."
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert cites[0].path == "Garden.md" and cites[0].heading_path == ["Garden", "Tomatoes"]
+    assert cites[0].number == 1
+    assert isinstance(events[-1], Done)
+
+    prompt = chat.calls[0]
+    last = prompt[-1].content
+    assert "[1]" in last and "full sun" in last  # numbered sources
+    assert last.index("full sun") < last.index("using only the excerpts")  # rules after sources
+    assert "NOT_FOUND" in last
+
+    saved = world[1].messages(cid)
+    assert [m.role for m in saved] == ["user", "assistant"]
+    assert saved[1].mode == "grounded" and saved[1].citations[0]["path"] == "Garden.md"
+    assert saved[1].id == events[-1].message_id
+
+
+def test_only_cited_sources_are_returned(world):
+    a = make(world, FakeChat(["Basil likes warmth [2]."]))
+    cid = world[1].create().id
+    events = run(a, cid, "tomatoes basil garden")
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert [c.number for c in cites] == [2]
+
+
+def test_uncited_answer_falls_back_to_all_sources(world):
+    a = make(world, FakeChat(["Full sun."]))
+    cid = world[1].create().id
+    events = run(a, cid, "How much sun do tomatoes need?")
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert cites  # grounded answers always carry Citations
+
+
+def test_threshold_gates_but_does_not_filter_sources(world):
+    index, convs, vaults = world
+    chat = FakeChat(["Answer [1]."])
+    a = Assistant(index, convs, chat, lambda: set(vaults), threshold=0.0)
+    cid = convs.create().id
+    run(a, cid, "How much sun do tomatoes need?")
+    assert "Taxes" in chat.calls[0][-1].content  # weak match still shown to the model
+
+
+def test_nothing_relevant_is_not_found_without_calling_the_model(world):
+    chat = FakeChat(["should not be used"])
+    a = make(world, chat, threshold=0.99)
+    cid = world[1].create().id
+    events = run(a, cid, "What is my car's license plate?")
+    assert any(isinstance(e, NotFound) for e in events)
+    assert not any(isinstance(e, Token) for e in events)
+    assert chat.calls == []
+    assert world[1].messages(cid)[-1].not_found
+
+
+def test_model_saying_not_found_becomes_not_found(world):
+    a = make(world, FakeChat(["NOT_FOUND"]))
+    cid = world[1].create().id
+    events = run(a, cid, "tomatoes?")
+    assert any(isinstance(e, NotFound) for e in events)
+    assert answer_text(events) == ""
+    assert world[1].messages(cid)[-1].not_found
+
+
+def test_follow_up_is_rewritten_before_search(world):
+    def reply(msgs):
+        if is_rewrite(msgs):
+            return "How much sun do tomatoes need?"
+        return "Full sun [1]."
+
+    chat = FakeChat(reply)
+    a = make(world, chat)
+    cid = world[1].create().id
+    run(a, cid, "Tell me about my garden")
+    events = run(a, cid, "and how much of it do they need?")
+    rewrite_call = chat.calls[-2]
+    assert is_rewrite(rewrite_call)
+    assert "Tell me about my garden" in rewrite_call[-1].content
+    assert "How much sun do tomatoes need?" in chat.calls[-1][-1].content
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert cites[0].path == "Garden.md"
+
+
+def test_general_mode_skips_notes_and_is_labelled(world):
+    chat = FakeChat(["Paris."])
+    a = make(world, chat)
+    cid = world[1].create().id
+    events = run(a, cid, "Capital of France?", mode="general")
+    assert answer_text(events) == "Paris."
+    assert not any(isinstance(e, Citations) for e in events)
+    assert "general knowledge" in chat.calls[0][0].content.lower()
+    saved = world[1].messages(cid)[-1]
+    assert saved.mode == "general" and saved.citations == []
+
+
+def test_conversation_scope_is_respected(world):
+    a = make(world, FakeChat(["Answer [1]."]))
+    cid = world[1].create(scope={"v2"}).id
+    events = run(a, cid, "tomatoes receipts")
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert {c.vault_id for c in cites} == {"v2"}
+
+
+def test_no_vaults_in_scope_is_an_error(world):
+    a = make(world, FakeChat(["x"]))
+    cid = world[1].create(scope={"removed-vault"}).id
+    events = run(a, cid, "tomatoes")
+    assert isinstance(events[-1], Error) and events[-1].kind == "no_vaults"
+
+
+def test_model_down_is_an_error_and_no_answer_saved(world):
+    class Down(FakeChat):
+        def stream(self, messages):
+            raise LLMUnavailable("Can't reach Ollama")
+
+    a = make(world, Down([]))
+    cid = world[1].create().id
+    events = run(a, cid, "How much sun do tomatoes need?")
+    assert isinstance(events[-1], Error) and events[-1].kind == "llm_unavailable"
+    assert "Ollama" in events[-1].message
+    assert [m.role for m in world[1].messages(cid)] == ["user"]
+
+
+def test_unknown_conversation_raises_before_streaming(world):
+    a = make(world, FakeChat(["x"]))
+    with pytest.raises(ConversationNotFound):
+        a.ask("nope", "hi")
+
+
+def test_first_question_names_the_conversation(world):
+    a = make(world, FakeChat(["Full sun [1]."]))
+    cid = world[1].create().id
+    run(a, cid, "How much sun do tomatoes need?")
+    assert world[1].get(cid).title == "How much sun do tomatoes need?"
+    run(a, cid, "Another question about basil")
+    assert world[1].get(cid).title == "How much sun do tomatoes need?"
+
+
+@pytest.mark.parametrize(
+    "pieces,expect_not_found",
+    [
+        (["NOT", "_FOU", "ND"], True),
+        (["  NOT_FOUND\n"], True),
+        ([], True),
+        (["NOT", "E: tomatoes need sun [1]."], False),  # starts like the marker, isn't
+        (["Tomatoes ", "need sun [1]."], False),
+    ],
+)
+def test_not_found_marker_detection_across_pieces(world, pieces, expect_not_found):
+    class Pieces(FakeChat):
+        def stream(self, messages):
+            self.calls.append(list(messages))
+            yield from pieces
+
+    a = make(world, Pieces([]))
+    cid = world[1].create().id
+    events = run(a, cid, "How much sun do tomatoes need?")
+    assert any(isinstance(e, NotFound) for e in events) == expect_not_found
+    if not expect_not_found:
+        assert answer_text(events) == "".join(pieces)
+
+
+def test_trailing_not_found_marker_is_dropped_from_a_real_answer(world):
+    a = make(world, FakeChat(["Full sun [1].\n\nNOT_FOUND"]))
+    cid = world[1].create().id
+    run(a, cid, "How much sun do tomatoes need?")
+    assert world[1].messages(cid)[-1].content == "Full sun [1]."
+
+
+def test_gate_uses_best_score_not_first_rank(world, monkeypatch):
+    from localrag.index import Hit
+
+    weak_first = [
+        Hit("v1", "A.md", "A", ["A"], "weak", 0.1),
+        Hit("v1", "Garden.md", "Garden", ["Garden"], "strong", 0.9),
+    ]
+    index, convs, vaults = world
+    monkeypatch.setattr(index, "search", lambda *a, **k: weak_first)
+    a = Assistant(index, convs, FakeChat(["Answer [2]."]), lambda: set(vaults), threshold=0.5)
+    cid = convs.create().id
+    events = run(a, cid, "anything")
+    assert not any(isinstance(e, NotFound) for e in events)

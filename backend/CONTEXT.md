@@ -14,7 +14,7 @@ Terms: Vault, Note, Chunk, Index, Conversation, Question, Answer, Citation, Scop
 | `evaluation.py` | done (T6) | `python -m localrag.evaluation --questions <yaml> [--fake] [-k 8]`: syncs the eval Vault into its own data dir, reports hit@k / MRR / top scores, saves JSON to `eval/results/`. Demo set in `eval/demo/`; personal sets in `eval/private/` (gitignored) |
 | `conversations.py` | done (T7) | `Conversations(data_dir)` · `create(scope?, title?)` · `get` · `list()` (newest activity first) · `rename` · `set_scope` · `delete` · `add_message(id, role, content, mode?, citations?, not_found?)` · `messages(id, last?)`; scope `None` = all Vaults; `ConversationNotFound` |
 | `sqlite.py` | helper | `connect(path)`: commit/rollback/close, foreign keys on |
-| `assistant.py` | T8 | `ask(conversation_id, question, mode) -> Iterator[AnswerEvent]` |
+| `assistant.py` | done (T8) | `Assistant(index, conversations, chat, all_vaults, threshold=0.5, k=8)` · `ask(conversation_id, question, mode) -> Iterator[AnswerEvent]` (`Token`, `Citations`, `NotFound`, `Done`, `Error`); raises `ConversationNotFound` up front. Threshold gates on best score, never filters sources. Prompt: short system + rules after sources (small-model friendly) |
 
 Rules: only `app.py` wires dependencies; modules accept them. Backend binds loopback only.
 Config is read from outside the repo (`%LOCALAPPDATA%\LocalRAG\config.toml` or `LOCALRAG_CONFIG`).

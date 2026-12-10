@@ -78,11 +78,13 @@ def create_app(
 
     make_chat = chat_factory or (
         lambda name: OllamaChat(
-            config.ollama_url, name, config.chat_context, config.chat_temperature
+            config.ollama_url, name, config.chat_context or None, config.chat_temperature
         )
     )
     chat_slot = _ChatSlot(chat if chat is not None else make_chat(initial_model))
-    embedder = embedder or OllamaEmbedder(config.ollama_url, config.embed_model)
+    embedder = embedder or OllamaEmbedder(
+        config.ollama_url, config.embed_model, config.embed_context or None
+    )
     switch_lock = threading.Lock()
 
     index = Index(config.data_dir / "index", embedder)

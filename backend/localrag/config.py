@@ -36,7 +36,8 @@ class Config(BaseModel):
     port: int = 8765
     ollama_url: str = "http://127.0.0.1:11434"
     chat_model: str = "qwen3:4b-instruct"
-    chat_context: int = Field(default=8192, ge=2048, le=131072)  # tokens (Ollama num_ctx)
+    chat_context: int = Field(default=8192, ge=0, le=131072)  # Ollama num_ctx; 0 = Ollama's
+    embed_context: int = Field(default=2048, ge=0, le=32768)  # Ollama num_ctx; 0 = Ollama's
     chat_temperature: float = Field(default=0.0, ge=0.0, le=2.0)  # 0 = repeatable Answers
     embed_model: str = "qwen3-embedding:0.6b"
     not_found_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
@@ -45,6 +46,13 @@ class Config(BaseModel):
     app_window: bool = False
     find_candidates: int = Field(default=20, ge=1, le=100)  # Notes judged per "find" Question
     auto_sync_minutes: int = Field(default=10, ge=0)  # 0 = off
+
+    @field_validator("chat_context", "embed_context")
+    @classmethod
+    def _context_size(cls, v: int) -> int:
+        if v and v < 512:
+            raise ValueError("must be 0 (use Ollama's own setting) or at least 512 tokens")
+        return v
 
     @field_validator("host")
     @classmethod

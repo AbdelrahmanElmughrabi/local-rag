@@ -21,3 +21,8 @@ Measured on the eval sets, three defaults mattered:
 
 - Each setting is a config key, and the eval runner can override each.
 - A bigger chat model may want a larger k; re-run the eval when switching models.
+
+## Amendment (2026-12-10): context sizes when sharing Ollama
+
+- `chat_context = 0` sends no `num_ctx`, so Ollama's global setting applies. Use it when another app shares the same chat model: different `num_ctx` values make Ollama reload the model on every switch. The default stays 8192 for setups where Ollama's own default is 4096.
+- New `embed_context = 2048` for embedding requests. Without it Ollama applied its global context (32k in one setup) to the embedder and reserved ~3 GB of VRAM; 2048 fits the longest Chunk.

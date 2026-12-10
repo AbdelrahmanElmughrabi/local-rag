@@ -112,14 +112,20 @@ class OllamaChat:
 
 
 class OllamaEmbedder:
-    def __init__(self, base_url: str, model: str):
+    def __init__(self, base_url: str, model: str, context: int | None = None):
+        """`context`: Ollama's `num_ctx` for embedding. Without it Ollama uses its global
+        context setting, which can reserve gigabytes of VRAM the embedder never needs.
+        Must fit the longest Chunk (~2400 characters). None = Ollama's default."""
         self.base_url = base_url.rstrip("/")
         self.name = model
+        self.context = context
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []
-        payload = {"model": self.name, "input": list(texts)}
+        payload: dict = {"model": self.name, "input": list(texts)}
+        if self.context is not None:
+            payload["options"] = {"num_ctx": self.context}
         with _open(f"{self.base_url}/api/embed", payload, EMBED_TIMEOUT_S, self.name) as resp:
             try:
                 return [[float(x) for x in v] for v in json.loads(resp.read())["embeddings"]]

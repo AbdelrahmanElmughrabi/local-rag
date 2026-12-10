@@ -90,6 +90,12 @@ def test_chat_context_and_temperature_are_sent_as_options(stub_url):
 
 def test_embed_returns_vectors(stub_url):
     assert OllamaEmbedder(stub_url, "e").embed(["a", "b"]) == [[0.1, 0.2], [0.1, 0.2]]
+    assert "options" not in _Stub.last_request  # Ollama's default context
+
+
+def test_embed_context_is_sent_as_option(stub_url):
+    OllamaEmbedder(stub_url, "e", context=2048).embed(["a"])
+    assert _Stub.last_request["options"] == {"num_ctx": 2048}
 
 
 def test_list_models(stub_url):

@@ -15,6 +15,7 @@ def test_missing_file_gives_defaults(tmp_path: Path):
     assert (cfg.not_found_threshold, cfg.top_k, cfg.max_chunks_per_note) == (0.45, 8, 3)
     assert cfg.app_window is False
     assert cfg.auto_sync_minutes == 10
+    assert cfg.embed_context == 2048
 
 
 def test_file_overrides_defaults(tmp_path: Path):
@@ -75,3 +76,10 @@ def test_auto_sync_minutes_zero_disables_and_negative_rejected(tmp_path: Path):
     f.write_text("auto_sync_minutes = -5\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="auto_sync_minutes"):
         load_config(f)
+
+
+def test_context_zero_means_ollamas_own_setting():
+    cfg = Config(chat_context=0, embed_context=0)
+    assert (cfg.chat_context, cfg.embed_context) == (0, 0)
+    with pytest.raises(ValueError):
+        Config(chat_context=100)

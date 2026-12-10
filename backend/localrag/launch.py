@@ -71,7 +71,7 @@ def ensure_ui_built(
     steps = [] if (web_dir / "node_modules").is_dir() else [[npm, "ci"]]
     steps.append([npm, "run", "build"])
     for cmd in steps:
-        log(f"Building the UI: {' '.join(cmd[1:])} …")
+        log(f"Building the UI: npm {' '.join(cmd[1:])} ...")
         result = run(cmd, cwd=web_dir)
         if result.returncode != 0:
             raise LaunchError(f"'npm {' '.join(cmd[1:])}' failed in {web_dir} (see output above).")
@@ -84,9 +84,9 @@ def browser_candidates(
     platform: str = sys.platform, env: dict[str, str] | None = None
 ) -> list[str]:
     """Chromium-based browsers that support `--app`, most preferred first."""
-    env = dict(os.environ) if env is None else env
+    env = {k.upper(): v for k, v in (os.environ if env is None else env).items()}
     if platform == "win32":
-        roots = [env.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+        roots = [env.get(k) for k in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA")]
         rels = [
             r"Microsoft\Edge\Application\msedge.exe",
             r"Google\Chrome\Application\chrome.exe",

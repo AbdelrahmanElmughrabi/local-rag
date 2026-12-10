@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: {e}", file=sys.stderr)
             return 1
         open_when_ready(base_url)
-        print(f"Local RAG at {base_url} — close this window (or Ctrl+C) to stop it.")
+        print(f"Local RAG at {base_url} - close this window (or Ctrl+C) to stop it.")
 
     uvicorn.run(create_app(config), host=config.host, port=config.port)
     return 0

@@ -115,6 +115,12 @@ def test_windows_candidates_prefer_edge():
     assert c.index(next(x for x in c if x.endswith("chrome.exe"))) > 2
 
 
+def test_windows_env_names_are_case_insensitive():
+    # os.environ upper-cases names on Windows; the user's shell may not.
+    c = browser_candidates("win32", {"PROGRAMFILES(X86)": r"C:\PF86"})
+    assert c[0] == str(Path(r"C:\PF86") / r"Microsoft\Edge\Application\msedge.exe")
+
+
 def test_linux_candidates_are_path_names():
     assert "chromium" in browser_candidates("linux", {})
 

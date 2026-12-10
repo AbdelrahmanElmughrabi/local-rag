@@ -2,7 +2,7 @@
 
 Ask questions about your Obsidian vaults and get answers grounded in your notes, with citations, from a model running on your own machine. Nothing leaves your computer.
 
-> Status: early development (milestone 1).
+> Status: early development (milestone 2).
 
 ## Requirements
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
@@ -24,6 +24,13 @@ start.cmd
 `start.cmd` (Windows; double-click works too) builds the UI if needed, starts the backend and opens Local RAG in your default browser. Close the console window to stop it. Running it again while the app is running just opens it again. On Linux use `./start.sh` (not tested yet).
 
 Then: **Vaults** → paste the path of an Obsidian vault folder → **Add** (it is indexed right away) → **New chat**.
+
+In the chat input:
+- a plain Question gets a short Answer from your notes, with clickable sources;
+- `/find <question>` lists the matching Notes, one per line, for list-style questions ("which projects used PyTorch?");
+- `/general <question>` asks the model without your notes (labelled as such); `/notes` forces the default.
+
+Switch the chat model at the bottom of the sidebar (any installed Ollama model; the previous one is unloaded).
 
 The same from a terminal:
 ```

@@ -1,0 +1,214 @@
+{
+  "status": {
+    "method": "GET",
+    "path": "/api/status",
+    "status": 200,
+    "response": {
+      "version": "0.1.0",
+      "index_needs_rebuild": false,
+      "chat_model": "fake-chat",
+      "embed_model": "fake-embed",
+      "ollama": {
+        "reachable": null,
+        "models": []
+      }
+    }
+  },
+  "add_vault": {
+    "method": "POST",
+    "path": "/api/vaults",
+    "status": 201,
+    "request": {
+      "path": "/path/to/vault"
+    },
+    "response": {
+      "id": "v1",
+      "name": "Garden",
+      "path": "/path/to/vault",
+      "added_at": "2026-01-01T00:00:00+00:00",
+      "last_sync": null,
+      "note_count": 0
+    }
+  },
+  "list_vaults": {
+    "method": "GET",
+    "path": "/api/vaults",
+    "status": 200,
+    "response": [
+      {
+        "id": "v1",
+        "name": "Garden",
+        "path": "/path/to/vault",
+        "added_at": "2026-01-01T00:00:00+00:00",
+        "last_sync": "2026-01-01T00:00:01+00:00",
+        "note_count": 1
+      }
+    ]
+  },
+  "sync_vault": {
+    "method": "POST",
+    "path": "/api/vaults/{vault_id}/sync",
+    "status": 200,
+    "response": {
+      "vault_id": "v1",
+      "added": ["Garden.md"],
+      "updated": [],
+      "removed": [],
+      "unchanged": 0,
+      "errors": [],
+      "seconds": 0.01
+    }
+  },
+  "sync_all": {
+    "method": "POST",
+    "path": "/api/vaults/sync",
+    "status": 200,
+    "response": [
+      {
+        "vault_id": "v1",
+        "added": [],
+        "updated": [],
+        "removed": [],
+        "unchanged": 1,
+        "errors": [],
+        "seconds": 0.01
+      }
+    ]
+  },
+  "rebuild_index": {
+    "method": "POST",
+    "path": "/api/index/rebuild",
+    "status": 200,
+    "response": [
+      {
+        "vault_id": "v1",
+        "added": ["Garden.md"],
+        "updated": [],
+        "removed": [],
+        "unchanged": 0,
+        "errors": [],
+        "seconds": 0.01
+      }
+    ]
+  },
+  "remove_vault": {
+    "method": "DELETE",
+    "path": "/api/vaults/{vault_id}",
+    "status": 204,
+    "response": null
+  },
+  "create_conversation": {
+    "method": "POST",
+    "path": "/api/conversations",
+    "status": 201,
+    "request": {
+      "scope": null
+    },
+    "response": {
+      "id": "c1",
+      "title": "New conversation",
+      "scope": null,
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "updated_at": "2026-01-01T00:00:00+00:00"
+    }
+  },
+  "list_conversations": {
+    "method": "GET",
+    "path": "/api/conversations",
+    "status": 200,
+    "response": [
+      {
+        "id": "c1",
+        "title": "New conversation",
+        "scope": null,
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "updated_at": "2026-01-01T00:00:00+00:00"
+      }
+    ]
+  },
+  "rename_conversation": {
+    "method": "PATCH",
+    "path": "/api/conversations/{conversation_id}",
+    "status": 200,
+    "request": {
+      "title": "Garden notes"
+    },
+    "response": {
+      "id": "c1",
+      "title": "Garden notes",
+      "scope": null,
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "updated_at": "2026-01-01T00:00:01+00:00"
+    }
+  },
+  "set_scope": {
+    "method": "PATCH",
+    "path": "/api/conversations/{conversation_id}",
+    "status": 200,
+    "request": {
+      "scope": ["v1"]
+    },
+    "response": {
+      "id": "c1",
+      "title": "Garden notes",
+      "scope": ["v1"],
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "updated_at": "2026-01-01T00:00:02+00:00"
+    }
+  },
+  "get_conversation": {
+    "method": "GET",
+    "path": "/api/conversations/{conversation_id}",
+    "status": 200,
+    "response": {
+      "id": "c1",
+      "title": "How much sun?",
+      "scope": null,
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "updated_at": "2026-01-01T00:00:03+00:00",
+      "messages": [
+        {
+          "id": 1,
+          "conversation_id": "c1",
+          "role": "user",
+          "content": "How much sun?",
+          "mode": null,
+          "citations": [],
+          "not_found": false,
+          "created_at": "2026-01-01T00:00:02+00:00"
+        },
+        {
+          "id": 2,
+          "conversation_id": "c1",
+          "role": "assistant",
+          "content": "Tomatoes need full sun [2, 6].",
+          "mode": "grounded",
+          "citations": [
+            {
+              "number": 2,
+              "vault_id": "v1",
+              "path": "Note2.md",
+              "title": "Note2",
+              "heading_path": ["Note2"]
+            },
+            {
+              "number": 6,
+              "vault_id": "v1",
+              "path": "Note6.md",
+              "title": "Note6",
+              "heading_path": ["Note6"]
+            }
+          ],
+          "not_found": false,
+          "created_at": "2026-01-01T00:00:03+00:00"
+        }
+      ]
+    }
+  },
+  "delete_conversation": {
+    "method": "DELETE",
+    "path": "/api/conversations/{conversation_id}",
+    "status": 204,
+    "response": null
+  }
+}

@@ -11,6 +11,8 @@ def test_missing_file_gives_defaults(tmp_path: Path):
     assert cfg.chat_model == "llama3.2"
     assert cfg.embed_model == "qwen3-embedding:0.6b"
     assert cfg.data_dir == default_data_dir()
+    assert (cfg.chat_context, cfg.chat_temperature) == (8192, 0.0)
+    assert (cfg.not_found_threshold, cfg.top_k, cfg.max_chunks_per_note) == (0.45, 8, 3)
 
 
 def test_file_overrides_defaults(tmp_path: Path):

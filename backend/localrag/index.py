@@ -64,6 +64,25 @@ def _cosine(a: Iterable[float], b: Iterable[float]) -> float:
     return sum(x * y for x, y in zip(a, b, strict=True)) / (na * nb) if na and nb else 0.0
 
 
+def _cap_per_note(ranked: list[tuple], limit: int, per_note: int | None) -> list[tuple]:
+    """Top `limit` keys (vault_id, path, ordinal), at most `per_note` per Note while other
+    Notes remain; then the best skipped ones fill any empty slots. Rank order is kept."""
+    if not per_note:
+        return ranked[:limit]
+    taken: dict[tuple, int] = {}
+    chosen: list[tuple] = []
+    for key in ranked:
+        note = key[:2]
+        if taken.get(note, 0) < per_note:
+            taken[note] = taken.get(note, 0) + 1
+            chosen.append(key)
+            if len(chosen) == limit:
+                return chosen
+    picked = set(chosen)
+    chosen += [k for k in ranked if k not in picked][: limit - len(chosen)]
+    return sorted(chosen, key=ranked.index)
+
+
 class Index:
     def __init__(self, data_dir: Path, embedder: Embedder):
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -225,7 +244,15 @@ class Index:
         )
         return {r["path"]: r["content_hash"] for r in rows}
 
-    def search(self, text: str, scope: set[str], limit: int = 8) -> list[Hit]:
+    def search(
+        self, text: str, scope: set[str], limit: int = 8, per_note: int | None = None
+    ) -> list[Hit]:
+        """Best `limit` Chunks for `text` within `scope`, ranked by RRF of vector + keyword.
+
+        `per_note` caps how many Chunks one Note may contribute, so a long Note can't fill
+        every slot (questions spanning several Notes need the others). Slots the cap leaves
+        empty are filled with the best skipped Chunks, so the result size doesn't shrink.
+        """
         self.check_model()
         chunks = self._chunks()
         if not scope or chunks is None or not chunks.count_rows():
@@ -247,7 +274,8 @@ class Index:
                 rows.setdefault(key, row)
                 fused[key] = fused.get(key, 0.0) + 1.0 / (RRF_K + rank + 1)
 
-        best = sorted(fused, key=fused.get, reverse=True)[:limit]
+        ranked = sorted(fused, key=fused.get, reverse=True)
+        best = _cap_per_note(ranked, limit, per_note)
         return [self._hit(rows[k], query_vec) for k in best]
 
     def _keyword_search(self, chunks, text: str, where: str, n: int) -> list[dict]:

@@ -92,6 +92,7 @@ class Assistant:
         *,
         threshold: float = 0.5,
         k: int = 8,
+        per_note: int | None = None,
         history_messages: int = 6,
     ):
         self._index = index
@@ -100,6 +101,7 @@ class Assistant:
         self._all_vaults = all_vaults
         self.threshold = threshold
         self.k = k
+        self.per_note = per_note
         self.history_messages = history_messages
 
     def ask(
@@ -158,7 +160,7 @@ class Assistant:
             return
 
         standalone = self._standalone(question, history)
-        hits = self._index.search(standalone, search_scope, self.k)
+        hits = self._index.search(standalone, search_scope, self.k, self.per_note)
         # The threshold decides whether anything relevant exists; once it does, the model
         # sees every top-k source (a weaker-scoring Chunk may hold the answer).
         if not hits or max(h.score for h in hits) < self.threshold:  # ranked by RRF, not score
@@ -278,8 +280,16 @@ def _sources_prompt(hits: list[Hit], question: str) -> str:
     )
 
 
+CITATION_MARK = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [2] or [2, 6] (same as the web UI)
+
+
+def cited_numbers(answer: str) -> set[int]:
+    """Source numbers the Answer cites, from [n] and grouped [n, m] markers."""
+    return {int(n) for group in CITATION_MARK.findall(answer) for n in group.split(",")}
+
+
 def _citations(answer: str, hits: list[Hit]) -> list[Citation]:
-    numbers = sorted({int(n) for n in re.findall(r"\[(\d+)\]", answer) if 1 <= int(n) <= len(hits)})
+    numbers = sorted(n for n in cited_numbers(answer) if 1 <= n <= len(hits))
     chosen = numbers or list(range(1, len(hits) + 1))  # uncited answer: show every source used
     return [
         Citation(

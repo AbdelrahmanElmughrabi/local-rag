@@ -34,9 +34,12 @@ class Config(BaseModel):
     port: int = 8765
     ollama_url: str = "http://127.0.0.1:11434"
     chat_model: str = "llama3.2"
+    chat_context: int = Field(default=8192, ge=2048, le=131072)  # tokens (Ollama num_ctx)
+    chat_temperature: float = Field(default=0.0, ge=0.0, le=2.0)  # 0 = repeatable Answers
     embed_model: str = "qwen3-embedding:0.6b"
-    not_found_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    not_found_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
     top_k: int = Field(default=8, ge=1, le=50)
+    max_chunks_per_note: int = Field(default=3, ge=0, le=50)  # 0 = no cap
 
     @field_validator("host")
     @classmethod

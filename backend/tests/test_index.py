@@ -159,3 +159,36 @@ def test_concurrent_writes_and_searches(index):
         results = list(pool.map(work, range(12)))
     assert all(results)
     assert len(index.note_hashes("v1")) == 13
+
+
+SOLAR = "# Solar\n" + "".join(
+    f"## Part {i}\nThe solar panel and battery setup, detail number {i}, keeps the pump running.\n"
+    for i in range(6)
+)
+PUMP = "# Pump\nThe garden pump runs from a small solar panel and a battery.\n"
+
+
+def test_per_note_cap_lets_other_notes_in(index):
+    put(index, "v1", "Solar.md", SOLAR)
+    put(index, "v1", "Pump.md", PUMP)
+    query = "solar panel and battery setup detail number keeps running"
+    uncapped = [h.path for h in index.search(query, {"v1"}, limit=4)]
+    assert uncapped == ["Solar.md"] * 4  # one long Note fills every slot
+
+    capped = [h.path for h in index.search(query, {"v1"}, limit=4, per_note=2)]
+    assert len(capped) == 4
+    assert "Pump.md" in capped
+    assert capped.count("Solar.md") == 3  # cap 2, then fills the empty slot (no other Notes)
+
+
+def test_per_note_cap_keeps_rank_order(index):
+    put(index, "v1", "Solar.md", SOLAR)
+    put(index, "v1", "Pump.md", PUMP)
+    query = "solar panel battery pump"
+    full = index.search(query, {"v1"}, limit=20)
+    capped = index.search(query, {"v1"}, limit=3, per_note=1)
+    assert len(capped) == 3
+    order = [(h.path, h.text) for h in full]
+    positions = [order.index((h.path, h.text)) for h in capped]
+    assert positions == sorted(positions)
+    assert {h.path for h in capped[:2]} == {"Solar.md", "Pump.md"}

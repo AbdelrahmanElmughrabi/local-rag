@@ -37,7 +37,9 @@ def create_app(
     """Production: Ollama adapters from config. Tests: pass fakes for `chat` / `embedder`."""
     config.data_dir.mkdir(parents=True, exist_ok=True)
     using_ollama = chat is None and embedder is None
-    chat = chat or OllamaChat(config.ollama_url, config.chat_model)
+    chat = chat or OllamaChat(
+        config.ollama_url, config.chat_model, config.chat_context, config.chat_temperature
+    )
     embedder = embedder or OllamaEmbedder(config.ollama_url, config.embed_model)
 
     index = Index(config.data_dir / "index", embedder)
@@ -50,6 +52,7 @@ def create_app(
         library.vault_ids,
         threshold=config.not_found_threshold,
         k=config.top_k,
+        per_note=config.max_chunks_per_note or None,
     )
 
     def status() -> dict:

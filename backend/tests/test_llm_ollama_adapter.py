@@ -69,6 +69,14 @@ def test_chat_joins_streamed_chunks_and_sends_messages(stub_url):
         {"role": "user", "content": "u"},
     ]
     assert _Stub.last_request["stream"] is True
+    assert "options" not in _Stub.last_request  # Ollama's default context
+
+
+def test_chat_context_and_temperature_are_sent_as_options(stub_url):
+    list(OllamaChat(stub_url, "llama3.2", context=8192).stream([Message("user", "u")]))
+    assert _Stub.last_request["options"] == {"num_ctx": 8192}
+    list(OllamaChat(stub_url, "m", 4096, temperature=0.0).stream([Message("user", "u")]))
+    assert _Stub.last_request["options"] == {"num_ctx": 4096, "temperature": 0.0}
 
 
 def test_embed_returns_vectors(stub_url):

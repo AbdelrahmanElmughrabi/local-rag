@@ -2,11 +2,18 @@
 name: demo
 vault: vault   # relative to this file
 questions:
-  - {id: 1, type: fact, question: "How long do I roast the tomatoes for the soup?", expected: ["Recipes/Tomato Soup.md"]}
-  - {id: 2, type: fact, question: "Which sensor does the weather station use?", expected: ["Projects/Weather Station.md"]}
-  - {id: 3, type: fact, question: "How much did the Lisbon trip cost?", expected: ["Lisbon Trip.md"]}
-  - {id: 4, type: section, question: "Why was the weather station reading too warm and how was it fixed?", expected: ["Projects/Weather Station.md"]}
-  - {id: 5, type: section, question: "When is the sourdough starter ready?", expected: ["Recipes/Sourdough.md"]}
-  - {id: 6, type: combine, question: "What bread goes with the tomato soup and at what temperature is it baked?", expected: ["Recipes/Tomato Soup.md", "Recipes/Sourdough.md"]}
-  - {id: 7, type: why, question: "Why did I choose wired backhaul for the mesh node?", expected: ["Projects/Home Network.md"]}
+  - {id: 1, type: fact, question: "How long do I roast the tomatoes for the soup?", expected: ["Recipes/Tomato Soup.md"], facts: ["35"]}
+  - {id: 2, type: fact, question: "Which sensor does the weather station use?", expected: ["Projects/Weather Station.md"], facts: ["BME280"]}
+  - {id: 3, type: fact, question: "How much did the Lisbon trip cost?", expected: ["Lisbon Trip.md"], facts: ["900"]}
+  - {id: 4, type: section, question: "Why was the weather station reading too warm and how was it fixed?", expected: ["Projects/Weather Station.md"], facts: [["out of the case", "outside the case", "cable", "moving the sensor", "moved the sensor"]]}
+  - {id: 5, type: section, question: "When is the sourdough starter ready?", expected: ["Recipes/Sourdough.md"], facts: [["double"]]}
+  - {id: 6, type: combine, question: "What bread goes with the tomato soup and at what temperature is it baked?", expected: ["Recipes/Tomato Soup.md", "Recipes/Sourdough.md"], facts: ["sourdough", "250"]}
+  - {id: 7, type: why, question: "Why did I choose wired backhaul for the mesh node?", expected: ["Projects/Home Network.md"], facts: [["dropout", "drop-out", "dropping"]]}
   - {id: 8, type: unanswerable, question: "What is my car's license plate number?", expected: []}
+  # list-style: the answer is spread over several Notes (added in T12)
+  - {id: 9, type: list, question: "List the projects where I used a Raspberry Pi.", expected: ["Projects/Weather Station.md", "Projects/Plant Watering.md", "Projects/Home Network.md"], facts: ["weather", ["plant", "watering"], ["network", "pi-hole"]]}
+  - {id: 10, type: list, question: "Which of my projects use a relay?", expected: ["Projects/Plant Watering.md", "Projects/Garage Door.md"], facts: [["plant", "watering"], "garage"]}
+  # follow-up: asked after the `before` turns in the same Conversation
+  - {id: 11, type: followup, before: ["Which sensor does the weather station use?"], question: "Why did it read too warm, and what fixed it?", expected: ["Projects/Weather Station.md"], facts: [["enclosed", "case"], ["cable", "out of the case", "outside"]]}
+  # correction: the user changes what they meant after an Answer
+  - {id: 12, type: correction, before: ["How much did the Lisbon trip cost?"], question: "No, I meant how many days was it, and where did I stay?", expected: ["Lisbon Trip.md"], facts: [["five", "5"], "alfama"]}

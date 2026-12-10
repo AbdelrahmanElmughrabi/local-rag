@@ -6,6 +6,13 @@ host = "127.0.0.1"          # loopback only
 port = 8765
 ollama_url = "http://127.0.0.1:11434"
 chat_model = "llama3.2"
+chat_context = 8192        # tokens; Ollama's default (4096) silently cuts longer prompts
+chat_temperature = 0.0     # 0 = repeatable Answers
 embed_model = "qwen3-embedding:0.6b"
-not_found_threshold = 0.5  # best match below this -> "not in your notes" (0..1)
+# Best match below this -> "not in your notes" without asking the model (0..1). 0.45 only
+# catches clearly off-topic Questions; the model's own NOT_FOUND handles the rest. Tuned in
+# T12: answerable Questions scored >= 0.52, an off-topic one 0.38, but an unanswerable on-topic
+# one 0.52, so no score separates them. See vault decision 007.
+not_found_threshold = 0.45
 top_k = 8                  # sources given to the model per question
+max_chunks_per_note = 3    # one Note can fill at most this many of the top_k slots (0 = no cap)

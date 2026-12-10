@@ -253,3 +253,30 @@ def test_gate_uses_best_score_not_first_rank(world, monkeypatch):
     cid = convs.create().id
     events = run(a, cid, "anything")
     assert not any(isinstance(e, NotFound) for e in events)
+
+
+def test_per_note_cap_reaches_the_index(world):
+    index, convs, vaults = world
+    long_note = "# Sun\n" + "".join(
+        f"## Part {i}\nTomatoes and full sun, detail number {i}, for the garden beds.\n"
+        for i in range(5)
+    )
+    index.put_note("v1", "Sun.md", "h", parse_note(long_note, "Sun.md"))
+    seen = []
+    chat = FakeChat(lambda msgs: seen.append(msgs[-1].content) or "Sun [1].")
+    a = Assistant(index, convs, chat, lambda: set(vaults), threshold=0.0, k=3, per_note=1)
+    run(a, convs.create().id, "tomatoes full sun detail number garden")
+    titles = [
+        ln.split("]")[1].split(">")[0].strip()
+        for ln in seen[0].splitlines()
+        if ln.startswith("[") and "]" in ln
+    ]
+    assert len(titles) == 3 and len(set(titles)) == 3  # one Chunk per Note
+
+
+def test_grouped_citation_markers_are_read(world):
+    chat = FakeChat(["Sun and basil [1, 2], also [3]."])
+    a = make(world, chat, threshold=0.0)
+    events = run(a, world[1].create().id, "tomatoes basil receipts")
+    numbers = [c.number for c in next(e for e in events if isinstance(e, Citations)).citations]
+    assert numbers == [1, 2, 3]

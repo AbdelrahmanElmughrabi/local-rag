@@ -65,9 +65,21 @@ def _lost(e: Exception) -> LLMUnavailable:
 
 
 class OllamaChat:
-    def __init__(self, base_url: str, model: str):
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        context: int | None = None,
+        temperature: float | None = None,
+    ):
+        """`context`: context window in tokens (Ollama's `num_ctx`). Ollama's own default can
+        be as small as 4096 and it silently drops the start of longer prompts, which is where
+        the best-ranked sources are. `temperature`: sampling temperature (0 = repeatable).
+        None = Ollama's default for either."""
         self.base_url = base_url.rstrip("/")
         self.name = model
+        self.context = context
+        self.temperature = temperature
 
     def stream(self, messages: Sequence[Message]) -> Iterator[str]:
         payload = {
@@ -75,6 +87,10 @@ class OllamaChat:
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "stream": True,
         }
+        options = {"num_ctx": self.context, "temperature": self.temperature}
+        options = {k: v for k, v in options.items() if v is not None}
+        if options:
+            payload["options"] = options
         with _open(f"{self.base_url}/api/chat", payload, CHAT_TIMEOUT_S, self.name) as resp:
             try:
                 for line in resp:

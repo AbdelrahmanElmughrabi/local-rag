@@ -75,7 +75,10 @@ def create_app(
             if origin and _hostname(urlsplit(origin).netloc) not in LOCAL_HOSTNAMES:
                 return JSONResponse({"error": "forbidden", "message": "Cross-site request."}, 403)
             ctype = request.headers.get("content-type", "")
-            if request.method != "DELETE" and not ctype.startswith("application/json"):
+            has_body = request.headers.get("content-length", "0") != "0" or (
+                "transfer-encoding" in request.headers
+            )
+            if has_body and not ctype.startswith("application/json"):
                 return JSONResponse(
                     {"error": "unsupported_media_type", "message": "Send JSON."}, 415
                 )

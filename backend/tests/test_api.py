@@ -190,3 +190,10 @@ def test_cross_site_writes_are_rejected(client):
 def test_writes_require_json(client):
     r = client.post("/api/conversations", content="{}", headers={"content-type": "text/plain"})
     assert r.status_code == 415
+
+
+def test_bodyless_action_posts_are_allowed(synced):
+    client, v = synced
+    assert client.post(f"/api/vaults/{v['id']}/sync").status_code == 200
+    r = client.post(f"/api/vaults/{v['id']}/sync", headers={"origin": "https://evil.example.com"})
+    assert r.status_code == 403

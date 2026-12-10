@@ -6,7 +6,7 @@ date: 2026-12-10
 
 The default `chat_model` is `qwen3:4b-instruct` (was `llama3.2`).
 
-In the M2 sprint 1 eval it answered every demo Question correctly, returned not found for the unanswerable Question, and handled `/find` list Questions; `llama3.2` failed `/find`. The instruct variant has no thinking phase, so first tokens arrive as fast as with `llama3.2`. VRAM is ~0.5 GB higher (2.5 GB vs 2.0 GB on disk).
+In the M2 sprint 1 eval it answered every demo Question correctly, returned not found for the unanswerable Question, and handled `/find` list Questions; `llama3.2` failed `/find`. The instruct variant has no thinking phase, so first tokens arrive as fast as with `llama3.2`. Measured ~3 s per Answer and ~3.6 GB VRAM (2.5 GB on disk vs 2.0 GB for `llama3.2`).
 
 ## Considered Options
 

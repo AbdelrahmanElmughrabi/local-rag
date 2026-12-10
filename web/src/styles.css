@@ -159,8 +159,9 @@ code {
 .chat-header h2 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .messages > * { max-width: 780px; width: 100%; margin-left: auto; margin-right: auto; }
-.msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg { overflow-wrap: anywhere; }
 .msg.user {
+  white-space: pre-wrap;
   align-self: flex-end;
   background: var(--accent-soft);
   border-radius: 10px;
@@ -171,6 +172,57 @@ code {
 }
 .msg.assistant { padding: 2px 0; }
 .msg.general { border-left: 3px solid var(--general); padding-left: 12px; }
+.answer-text > :first-child { margin-top: 0; }
+.answer-text > :last-child { margin-bottom: 0; }
+.answer-text p { margin: 0.45em 0; }
+.answer-text h1, .answer-text h2, .answer-text h3, .answer-text h4, .answer-text h5, .answer-text h6 {
+  margin: 0.7em 0 0.3em;
+  line-height: 1.3;
+}
+.answer-text h1 { font-size: 1.25em; }
+.answer-text h2 { font-size: 1.15em; }
+.answer-text h3 { font-size: 1.05em; }
+.answer-text h4, .answer-text h5, .answer-text h6 { font-size: 1em; }
+.answer-text ul, .answer-text ol { margin: 0.4em 0; padding-left: 22px; }
+.answer-text li { margin: 0.15em 0; }
+.answer-text li > p { margin: 0.2em 0; }
+.answer-text blockquote {
+  margin: 0.5em 0;
+  padding: 2px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.answer-text pre {
+  margin: 0.5em 0;
+  padding: 10px 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-x: auto;
+  line-height: 1.45;
+}
+.answer-text pre code {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  white-space: pre;
+}
+.answer-text table {
+  border-collapse: collapse;
+  margin: 0.5em 0;
+  font-size: 14px;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.answer-text th, .answer-text td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+}
+.answer-text th { background: var(--bg-soft); font-weight: 600; }
+.answer-text hr { border: none; border-top: 1px solid var(--border); margin: 0.7em 0; }
 .label { color: var(--general); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
 .label.find { color: var(--accent); }
 .not-found { margin: 0; font-style: italic; color: var(--muted); }

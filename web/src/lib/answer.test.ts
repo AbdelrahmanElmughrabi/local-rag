@@ -41,6 +41,27 @@ describe("obsidianUrl", () => {
   it("joins POSIX paths", () => {
     expect(obsidianUrl("/home/u/vault/", "a/b.md")).toBe("obsidian://open?path=" + encodeURIComponent("/home/u/vault/a/b.md"));
   });
+  it("appends the deepest heading", () => {
+    expect(obsidianUrl("/vault", "a/note.md", ["Setup", "Hardware"], "Note")).toBe(
+      "obsidian://open?path=" + encodeURIComponent("/vault/a/note.md#Hardware"),
+    );
+    expect(obsidianUrl("/vault", "a/note.md", ["Note", "Setup"], "Note")).toBe(
+      "obsidian://open?path=" + encodeURIComponent("/vault/a/note.md#Setup"),
+    );
+  });
+  it("skips empty or title-only heading paths", () => {
+    const base = "obsidian://open?path=" + encodeURIComponent("/vault/note.md");
+    expect(obsidianUrl("/vault", "note.md", [], "Note")).toBe(base);
+    expect(obsidianUrl("/vault", "note.md", ["Note"], "Note")).toBe(base);
+  });
+  it("strips characters Obsidian forbids in heading links", () => {
+    expect(obsidianUrl("/vault", "note.md", ["Step 1: A | B [100%] #2^x"], "Note")).toBe(
+      "obsidian://open?path=" + encodeURIComponent("/vault/note.md#Step 1 A B 100 2x"),
+    );
+    expect(obsidianUrl("/vault", "note.md", ["###::[]"], "Note")).toBe(
+      "obsidian://open?path=" + encodeURIComponent("/vault/note.md"),
+    );
+  });
 });
 
 it("citationLabel joins title and headings", () => {

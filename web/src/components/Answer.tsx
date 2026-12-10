@@ -1,6 +1,10 @@
-import { citationLabel, obsidianUrl, splitCitations } from "../lib/answer";
+import Markdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { citationLabel, obsidianUrl, remarkCitations } from "../lib/answer";
 import type { Citation, Mode, Vault } from "../lib/types";
 import { ErrorNote } from "./ErrorNote";
+
+const REMARK_PLUGINS = [remarkGfm, remarkCitations];
 
 interface Props {
   text: string;
@@ -15,12 +19,31 @@ interface Props {
 
 function hrefFor(c: Citation, vaultById: Map<string, Vault>): string | undefined {
   const v = vaultById.get(c.vault_id);
-  return v ? obsidianUrl(v.path, c.path) : undefined;
+  return v ? obsidianUrl(v.path, c.path, c.heading_path, c.title) : undefined;
 }
 
 export function Answer({ text, mode, citations, notFound, vaultById, streaming, error, onOpenVaults }: Props) {
-  const segments = splitCitations(text, citations);
   const thinking = streaming && !text && !notFound && !error;
+  const byNumber = new Map(citations.map((c) => [c.number, c]));
+
+  const components: Components = {
+    a({ node: _node, ...props }) {
+      return <a {...props} target="_blank" rel="noreferrer" />;
+    },
+    sup({ node: _node, ...props }) {
+      const citeAttr = (props as Record<string, unknown>)["data-cite"];
+      if (typeof citeAttr !== "string") return <sup {...props} />;
+      const num = Number(citeAttr);
+      const c = byNumber.get(num);
+      return c ? (
+        <a className="cite" href={hrefFor(c, vaultById)} title={`Open in Obsidian: ${citationLabel(c)}`}>
+          {num}
+        </a>
+      ) : (
+        <sup className="cite missing">{num}</sup>
+      );
+    },
+  };
 
   return (
     <div className={"msg assistant" + (mode === "general" ? " general" : "")}>
@@ -30,23 +53,10 @@ export function Answer({ text, mode, citations, notFound, vaultById, streaming, 
         <p className="not-found">I couldn't find this in your notes.</p>
       ) : (
         <div className="answer-text">
-          {segments.map((s, i) =>
-            s.kind === "text" ? (
-              <span key={i}>{s.text}</span>
-            ) : s.citation ? (
-              <a
-                key={i}
-                className="cite"
-                href={hrefFor(s.citation, vaultById)}
-                title={`Open in Obsidian: ${citationLabel(s.citation)}`}
-              >
-                {s.number}
-              </a>
-            ) : (
-              <sup key={i} className="cite missing">
-                {s.number}
-              </sup>
-            ),
+          {text && (
+            <Markdown remarkPlugins={REMARK_PLUGINS} components={components}>
+              {text}
+            </Markdown>
           )}
           {thinking && <span className="muted">Thinking…</span>}
           {streaming && text && <span className="caret" aria-hidden />}

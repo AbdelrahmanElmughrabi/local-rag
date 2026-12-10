@@ -18,6 +18,7 @@ import lancedb
 import pyarrow as pa
 from lancedb.index import FTS
 
+from localrag.embed_cache import EmbedCache, text_hash
 from localrag.llm import Embedder
 from localrag.notes import Chunk, ParsedNote
 
@@ -88,6 +89,7 @@ class Index:
         data_dir.mkdir(parents=True, exist_ok=True)
         self._db = lancedb.connect(str(data_dir))
         self._meta_path = data_dir / "index_meta.json"
+        self._cache = EmbedCache(data_dir / "embed_cache.db")
         self._embedder = embedder
         meta = json.loads(self._meta_path.read_text("utf-8")) if self._meta_path.exists() else {}
         self._built_with: str | None = meta.get("embed_model")
@@ -128,6 +130,7 @@ class Index:
         if self._built_with is None:
             self._built_with = self._embedder.name
             self._meta_path.write_text(json.dumps({"embed_model": self._built_with}), "utf-8")
+            self._cache.keep_only(self._built_with)
 
     # --- tables ----------------------------------------------------------------
 
@@ -164,10 +167,32 @@ class Index:
         leaves the previous version untouched."""
         self.check_model()
         texts = [_embed_text(parsed.title, c) for c in parsed.chunks]
-        vectors = self._embedder.embed(texts) if texts else []
+        vectors = self._embed_chunks(texts) if texts else []
 
         with self._write_lock:
             self._write_note(vault_id, path, content_hash, parsed, vectors)
+
+    def _embed_chunks(self, texts: list[str]) -> list[list[float]]:
+        model = self._embedder.name
+        hashes = [text_hash(t) for t in texts]
+        cached = self._cache.get_many(model, hashes)
+
+        missing_hashes: list[str] = []
+        missing_texts: list[str] = []
+        seen_missing: set[str] = set()
+        for h, t in zip(hashes, texts, strict=True):
+            if h not in cached and h not in seen_missing:
+                seen_missing.add(h)
+                missing_hashes.append(h)
+                missing_texts.append(t)
+
+        if missing_texts:
+            new_vectors = self._embedder.embed(missing_texts)
+            fresh = dict(zip(missing_hashes, new_vectors, strict=True))
+            self._cache.put_many(model, fresh)
+            cached.update(fresh)
+
+        return [cached[h] for h in hashes]
 
     def _write_note(self, vault_id, path, content_hash, parsed, vectors) -> None:
         key = f"vault_id = {_q(vault_id)} AND path = {_q(path)}"

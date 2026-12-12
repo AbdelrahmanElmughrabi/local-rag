@@ -343,10 +343,19 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: 10px var(--sp-5);
+  height: 52px;
+  flex-shrink: 0;
+  padding: 0 var(--sp-5);
   border-bottom: 1px solid var(--border);
 }
-.chat-header h2 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-header h2 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .messages { flex: 1; overflow-y: auto; padding: var(--sp-5); display: flex; flex-direction: column; gap: 14px; }
 .messages > * { max-width: 780px; width: 100%; margin-left: auto; margin-right: auto; }
 .msg { overflow-wrap: anywhere; }
@@ -435,7 +444,20 @@ code {
 
 /* scope */
 .scope { position: relative; flex-shrink: 0; }
-.pill { border-radius: 999px; font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-3); }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: var(--fs-sm);
+  padding: var(--sp-1) var(--sp-3);
+  line-height: 1.4;
+}
+.pill:hover:not(:disabled) { border-color: var(--border-strong); background: var(--bg); }
+.pill.narrowed { background: var(--accent-soft); }
+.pill.narrowed:hover:not(:disabled) { border-color: var(--border-strong); background: var(--accent-soft); }
 .scope-menu {
   position: absolute;
   right: 0;
@@ -450,8 +472,28 @@ code {
   box-shadow: var(--shadow);
   padding: var(--sp-2);
 }
-.scope-menu label { white-space: nowrap; display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-1); cursor: pointer; }
+.scope-menu-title {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: var(--sp-1) var(--sp-2);
+}
+.scope-menu label {
+  white-space: nowrap;
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: 5px var(--sp-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.scope-menu label:hover { background: var(--bg-soft); }
+.scope-menu input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 .scope-menu hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
+.scope-empty { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
 
 /* composer */
 .composer {

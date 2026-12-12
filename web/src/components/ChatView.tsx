@@ -6,6 +6,7 @@ import { hintKey, parseSlash, slashHints, type SlashCommand } from "../lib/slash
 import type { Citation, ConversationDetail, Mode, ToggleMode, Vault } from "../lib/types";
 import { Answer } from "./Answer";
 import { ArrowUpIcon, StopIcon } from "./ComposerIcons";
+import { EmptyChat } from "./EmptyChat";
 import { ScopePicker } from "./ScopePicker";
 import { ErrorNote, errorText } from "./ErrorNote";
 
@@ -165,16 +166,11 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
 
       <div className="messages">
         {conv.messages.length === 0 && !pending && (
-          <div className="empty small-empty">
-            {noVaults && mode === "grounded" ? (
-              <p>
-                No vaults yet. <button className="link" onClick={onOpenVaults}>Add a vault</button> to ask about your
-                notes, or switch to General.
-              </p>
-            ) : (
-              <p>Ask anything about your notes. Follow-up questions keep the context of this chat.</p>
-            )}
-          </div>
+          <EmptyChat
+            noVaults={noVaults && mode === "grounded"}
+            onOpenVaults={onOpenVaults}
+            onPickCommand={pickHint}
+          />
         )}
         {conv.messages.map((m) =>
           m.role === "user" ? (

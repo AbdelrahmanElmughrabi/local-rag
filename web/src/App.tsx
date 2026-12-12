@@ -207,23 +207,36 @@ export default function App() {
 
 function Welcome({ hasVaults, onNew, onOpenVaults }: { hasVaults: boolean; onNew: () => void; onOpenVaults: () => void }) {
   return (
-    <div className="empty">
+    <div className="empty welcome">
       <h1>Ask your vaults</h1>
       {hasVaults ? (
         <>
-          <p>Start a chat to ask questions about your notes. Answers cite the notes they come from.</p>
-          <button className="primary" onClick={onNew}>
-            New chat
+          <p className="welcome-lead muted">
+            Start a chat to ask questions across your notes, with sources linked back to each file.
+          </p>
+          <button className="primary welcome-action" onClick={onNew}>
+            New chat <kbd className="kbd">Ctrl K</kbd>
           </button>
         </>
       ) : (
         <>
-          <p>No vaults yet. Add an Obsidian vault folder and sync it to start asking.</p>
-          <button className="primary" onClick={onOpenVaults}>
+          <p className="welcome-lead muted">
+            Add an Obsidian vault folder and sync it to start asking questions about your notes.
+          </p>
+          <button className="primary welcome-action" onClick={onOpenVaults}>
             Add a vault
           </button>
         </>
       )}
+      <ul className="welcome-facts">
+        <li>
+          Answers cite the notes they come from: click a <code>[n]</code> to open it in Obsidian.
+        </li>
+        <li>
+          Use My notes or General by the input; <code>/</code> commands switch for one question.
+        </li>
+        <li>Everything runs on this computer.</li>
+      </ul>
     </div>
   );
 }

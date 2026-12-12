@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./lib/api";
+import { isNewChatShortcut } from "./lib/shortcuts";
 import type { Conversation, Models, Status, Vault } from "./lib/types";
 import { Sidebar } from "./components/Sidebar";
 import { ChatView } from "./components/ChatView";
@@ -116,6 +117,31 @@ export default function App() {
       alert(errorText(e));
     }
   }
+
+  useEffect(() => {
+    if (view.kind === "vaults") {
+      document.title = "Vaults · Local RAG";
+    } else if (view.id) {
+      const title = conversations.find((c) => c.id === view.id)?.title;
+      document.title = title ? `${title} · Local RAG` : "Local RAG";
+    } else {
+      document.title = "Local RAG";
+    }
+  }, [view, conversations]);
+
+  const newChatRef = useRef(newChat);
+  newChatRef.current = newChat;
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (isNewChatShortcut(e)) {
+        e.preventDefault();
+        void newChatRef.current();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const selectedId = view.kind === "chat" ? view.id : null;
 

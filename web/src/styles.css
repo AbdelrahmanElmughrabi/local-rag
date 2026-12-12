@@ -761,8 +761,10 @@ code {
 .auto-sync-note { margin: 0 0 14px; }
 .auto-sync-note p { margin: 0; }
 .add-vault label { font-weight: 600; display: block; margin-bottom: 6px; }
-.add-vault .row { display: flex; gap: 8px; }
-.add-vault input { flex: 1; }
+.add-vault .row { display: flex; gap: var(--sp-2); align-items: stretch; }
+.add-vault input { flex: 1; min-width: 0; }
+.add-vault .row button { flex-shrink: 0; white-space: nowrap; }
+.add-vault .browse-btn { display: inline-flex; align-items: center; gap: 6px; }
 .add-vault p { margin: 6px 0 0; }
 .vault-list { list-style: none; padding: 0; margin: 20px 0 0; display: flex; flex-direction: column; gap: 10px; }
 .vault { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }

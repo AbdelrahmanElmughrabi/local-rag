@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { lastMode } from "../lib/answer";
-import { parseSlash, slashHints } from "../lib/slash";
+import { hintKey, parseSlash, slashHints, type SlashCommand } from "../lib/slash";
 import type { Citation, ConversationDetail, Mode, ToggleMode, Vault } from "../lib/types";
 import { Answer } from "./Answer";
 import { ScopePicker } from "./ScopePicker";
@@ -34,6 +34,9 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   const [pending, setPending] = useState<Pending | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [hintIndex, setHintIndex] = useState(0);
+  const [hintsClosedFor, setHintsClosedFor] = useState<string | null>(null); // Escape hides the list until the input changes
 
   async function load(initial = false) {
     try {
@@ -108,7 +111,19 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
 
   const vaultById = new Map(vaults.map((v) => [v.id, v]));
   const noVaults = vaults.length === 0;
-  const hints = slashHints(input);
+  const hints = hintsClosedFor === input ? [] : slashHints(input);
+  const activeHint = Math.min(hintIndex, Math.max(hints.length - 1, 0));
+
+  function typeInput(value: string) {
+    setInput(value);
+    setHintIndex(0);
+    setHintsClosedFor(null);
+  }
+
+  function pickHint(c: SlashCommand) {
+    typeInput(c.name + " ");
+    inputRef.current?.focus();
+  }
 
   return (
     <div className="chat">
@@ -202,20 +217,38 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
           </button>
         </div>
         {hints.length > 0 && (
-          <ul className="slash-hints" aria-label="Commands">
-            {hints.map((c) => (
-              <li key={c.name}>
-                <button type="button" onClick={() => setInput(c.name + " ")}>
-                  <b>{c.name}</b> <span className="muted">{c.hint}</span>
-                </button>
+          <ul className="slash-hints" id="slash-hints" role="listbox" aria-label="Commands">
+            {hints.map((c, i) => (
+              <li
+                key={c.name}
+                id={`slash-hint-${i}`}
+                role="option"
+                aria-selected={i === activeHint}
+                className={i === activeHint ? "active" : ""}
+                onMouseEnter={() => setHintIndex(i)}
+                onMouseDown={(e) => e.preventDefault() /* keep focus in the textarea */}
+                onClick={() => pickHint(c)}
+              >
+                <b>{c.name}</b> <span className="muted">{c.hint}</span>
               </li>
             ))}
+            <li className="slash-hints-help muted" aria-hidden="true">↑↓ to move · Enter to pick · Esc to close</li>
           </ul>
         )}
         <textarea
+          ref={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => typeInput(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return; // IME: Enter confirms the composition
+            const action = hintKey(e, hints, activeHint);
+            if (action.kind !== "none") {
+              e.preventDefault();
+              if (action.kind === "move") setHintIndex(action.index);
+              else if (action.kind === "pick") pickHint(action.command);
+              else setHintsClosedFor(input);
+              return;
+            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void ask();
@@ -224,6 +257,9 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
           placeholder={mode === "grounded" ? "Ask your notes… (/ for commands)" : "Ask the model (general knowledge)… (/ for commands)"}
           rows={2}
           aria-label="Question"
+          aria-autocomplete="list"
+          aria-controls={hints.length > 0 ? "slash-hints" : undefined}
+          aria-activedescendant={hints.length > 0 ? `slash-hint-${activeHint}` : undefined}
         />
         {streaming ? (
           <button type="button" onClick={() => abortRef.current?.abort()}>

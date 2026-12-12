@@ -277,8 +277,9 @@ code {
 }
 .composer textarea { flex: 1; resize: none; }
 .slash-hints { position: absolute; bottom: calc(100% - 4px); left: 20px; z-index: 10; margin: 0; padding: 4px; list-style: none; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); font-size: 13px; }
-.slash-hints button { border: none; background: none; padding: 3px 8px; width: 100%; text-align: left; }
-.slash-hints button:hover { background: var(--bg-soft); }
+.slash-hints li[role="option"] { padding: 4px 10px; border-radius: 5px; cursor: pointer; }
+.slash-hints li.active { background: var(--accent-soft); }
+.slash-hints-help { padding: 4px 10px 2px; font-size: 11px; border-top: 1px solid var(--border); margin-top: 2px; }
 .mode-toggle { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex-shrink: 0; }
 .mode-toggle button { border: none; border-radius: 0; font-size: 13px; padding: 6px 10px; background: var(--bg); }
 .mode-toggle button.on { background: var(--accent); color: var(--accent-fg); }

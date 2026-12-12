@@ -11,7 +11,7 @@ from fastapi import APIRouter, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, StringConstraints
 
-from localrag import __version__
+from localrag import __version__, folder_picker
 from localrag.assistant import Assistant, Citations, Done, Error, NotFound, Token
 from localrag.conversations import Conversation, Conversations
 from localrag.index import Index
@@ -84,6 +84,7 @@ def build_router(
     status: Callable[[], dict[str, Any]],
     list_models: Callable[[], dict[str, Any]],
     set_chat_model: Callable[[str], dict[str, Any]],
+    pick_folder: Callable[[], str | None] = folder_picker.pick_folder,
 ) -> APIRouter:
     r = APIRouter(prefix="/api")
 
@@ -110,6 +111,10 @@ def build_router(
     @r.post("/vaults", status_code=201)
     def add_vault(body: AddVault) -> dict:
         return asdict(library.add_vault(body.path))
+
+    @r.post("/vaults/pick-folder")
+    def pick_vault_folder() -> dict[str, str | None]:
+        return {"path": pick_folder()}
 
     @r.patch("/vaults/{vault_id}")
     def update_vault(vault_id: str, body: UpdateVault) -> dict:

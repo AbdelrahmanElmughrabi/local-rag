@@ -5,7 +5,7 @@ Main view: React + TypeScript + Vite. Talks only to the backend API at `/api/...
 | File | Role |
 |---|---|
 | `src/lib/sse.ts` | `SseParser.push(chunk) -> RawEvent[]`: incremental text/event-stream parser (chunks may split anywhere, CRLF ok) |
-| `src/lib/api.ts` | `createApi(fetch?)` / `api`: one function per route (including `models()`, `setChatModel(name)`, `updateVault(id, patch)`); writes send JSON; errors → `ApiError(kind, message, status)` (`network` when the backend is down); `ask(id, question, mode, onEvent, signal)` streams `AskEvent`s and adds an `error` if the stream ends without `done` |
+| `src/lib/api.ts` | `createApi(fetch?)` / `api`: one function per route (including `models()`, `setChatModel(name)`, `pickFolder()`, `updateVault(id, patch)`); writes send JSON; errors → `ApiError(kind, message, status)` (`network` when the backend is down); `ask(id, question, mode, onEvent, signal)` streams `AskEvent`s and adds an `error` if the stream ends without `done` |
 | `src/lib/answer.ts` | pure helpers: `splitCitations` ([n] markers → segments), `remarkCitations` (mdast plugin for inline citations), `obsidianUrl` (`obsidian://open?path=` with deepest heading), `citationLabel`, `lastMode`, `statusProblems` (banner items from `/api/status`), `commandIn`, `formatAutoSync`; `lastMode` never returns "find" |
 | `src/lib/slash.ts` | `parseSlash(input, toggleMode)` → `{mode, question}` (`/find` find, `/notes` grounded, `/general` general; overrides the toggle for that one Question) · `slashHints(input)` (commands to suggest while typing `/…`) · `hintKey(key, hints, index)` (hint list keys: Enter/Tab pick, arrows move, Escape closes) |
 | `src/lib/composer.ts` | `clampTextareaHeight` (auto-grow input), `toggleModeKey` (arrow keys in the mode toggle) |

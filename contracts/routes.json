@@ -39,6 +39,14 @@
       "note_count": 0
     }
   },
+  "pick_folder": {
+    "method": "POST",
+    "path": "/api/vaults/pick-folder",
+    "status": 200,
+    "response": {
+      "path": "/path/to/vault"
+    }
+  },
   "list_vaults": {
     "method": "GET",
     "path": "/api/vaults",

@@ -5,6 +5,10 @@ export interface SyncProgress {
   total: number;
 }
 
+export interface PickedFolder {
+  path: string | null;
+}
+
 export interface Vault {
   id: string;
   name: string;
@@ -100,6 +104,7 @@ export type ErrorKind =
   | "index_needs_rebuild"
   | "no_vaults"
   | "vault_error"
+  | "folder_picker_unavailable"
   | "not_found"
   | "forbidden"
   | "network"

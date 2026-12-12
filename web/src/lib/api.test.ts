@@ -121,4 +121,26 @@ describe("api", () => {
     );
     await expect(bad.updateVault("v1", { name: "   " })).rejects.toMatchObject({ kind: "vault_error", status: 400 });
   });
+
+  it("opens the folder picker with a bodyless POST and surfaces 503 errors", async () => {
+    const seen: RequestInit[] = [];
+    const api = createApi(fakeFetch(new Response(JSON.stringify({ path: "/path/to/vault" })), seen));
+    expect(await api.pickFolder()).toEqual({ path: "/path/to/vault" });
+    expect(seen[0].method).toBe("POST");
+    expect(seen[0].body).toBeUndefined();
+
+    const cancelled = createApi(fakeFetch(new Response(JSON.stringify({ path: null }))));
+    expect(await cancelled.pickFolder()).toEqual({ path: null });
+
+    const unavailable = createApi(
+      fakeFetch(
+        new Response(JSON.stringify({ error: "folder_picker_unavailable", message: "No display." }), { status: 503 }),
+      ),
+    );
+    await expect(unavailable.pickFolder()).rejects.toMatchObject({
+      kind: "folder_picker_unavailable",
+      message: "No display.",
+      status: 503,
+    });
+  });
 });

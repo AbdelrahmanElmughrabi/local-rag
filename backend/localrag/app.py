@@ -12,12 +12,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from localrag import __version__
+from localrag import __version__, folder_picker
 from localrag.api import build_router
 from localrag.assistant import Assistant
 from localrag.autosync import AutoSync
 from localrag.config import Config, load_settings, save_settings
 from localrag.conversations import ConversationNotFound, Conversations
+from localrag.folder_picker import FolderPickerUnavailable
 from localrag.index import Index, IndexNeedsRebuild
 from localrag.library import Library, VaultError, VaultNotFound
 from localrag.llm import ChatModel, Embedder, LLMError, Message, ModelNotFound
@@ -67,6 +68,7 @@ def create_app(
     embedder: Embedder | None = None,
     chat_factory: Callable[[str], ChatModel] | None = None,
     installed_models: Callable[[], list[str]] | None = None,
+    pick_folder: Callable[[], str | None] = folder_picker.pick_folder,
 ) -> FastAPI:
     """Production: Ollama adapters from config. Tests: pass fakes for `chat` / `embedder`."""
     config.data_dir.mkdir(parents=True, exist_ok=True)
@@ -194,13 +196,23 @@ def create_app(
     app.add_exception_handler(IndexNeedsRebuild, handler(409, "index_needs_rebuild"))
     app.add_exception_handler(ModelNotFound, handler(503, "model_not_found"))
     app.add_exception_handler(LLMError, handler(503, "llm_unavailable"))
+    app.add_exception_handler(FolderPickerUnavailable, handler(503, "folder_picker_unavailable"))
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
     app.include_router(
-        build_router(library, conversations, assistant, index, status, list_models, set_chat_model)
+        build_router(
+            library,
+            conversations,
+            assistant,
+            index,
+            status,
+            list_models,
+            set_chat_model,
+            pick_folder,
+        )
     )
 
     if WEB_DIST.is_dir():  # built Main view (T10); absent during backend-only development

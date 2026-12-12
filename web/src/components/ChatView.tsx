@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { lastMode } from "../lib/answer";
+import { clampTextareaHeight, toggleModeKey } from "../lib/composer";
 import { hintKey, parseSlash, slashHints, type SlashCommand } from "../lib/slash";
 import type { Citation, ConversationDetail, Mode, ToggleMode, Vault } from "../lib/types";
 import { Answer } from "./Answer";
+import { ArrowUpIcon, StopIcon } from "./ComposerIcons";
 import { ScopePicker } from "./ScopePicker";
 import { ErrorNote, errorText } from "./ErrorNote";
 
@@ -35,6 +37,8 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const groundedRef = useRef<HTMLButtonElement>(null);
+  const generalRef = useRef<HTMLButtonElement>(null);
   const [hintIndex, setHintIndex] = useState(0);
   const [hintsClosedFor, setHintsClosedFor] = useState<string | null>(null); // Escape hides the list until the input changes
 
@@ -59,6 +63,15 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [conv?.messages.length, pending?.text, pending?.done]);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const { height, overflowY } = clampTextareaHeight(el.scrollHeight);
+    if (height > 0) el.style.height = `${height}px`;
+    el.style.overflowY = overflowY;
+  }, [input]);
 
   const streaming = pending !== null && !pending.done;
 
@@ -123,6 +136,14 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   function pickHint(c: SlashCommand) {
     typeInput(c.name + " ");
     inputRef.current?.focus();
+  }
+
+  function onModeKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const next = toggleModeKey(e.key, mode);
+    if (!next) return;
+    e.preventDefault();
+    setMode(next);
+    (next === "grounded" ? groundedRef : generalRef).current?.focus();
   }
 
   return (
@@ -194,82 +215,96 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
           void ask();
         }}
       >
-        <div className="mode-toggle" role="radiogroup" aria-label="Answer mode">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={mode === "grounded"}
-            className={mode === "grounded" ? "on" : ""}
-            onClick={() => setMode("grounded")}
-            title="Answer only from your notes, with sources"
-          >
-            My notes
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={mode === "general"}
-            className={mode === "general" ? "on" : ""}
-            onClick={() => setMode("general")}
-            title="Answer from the model's general knowledge, not your notes"
-          >
-            General
-          </button>
-        </div>
-        {hints.length > 0 && (
-          <ul className="slash-hints" id="slash-hints" role="listbox" aria-label="Commands">
-            {hints.map((c, i) => (
-              <li
-                key={c.name}
-                id={`slash-hint-${i}`}
-                role="option"
-                aria-selected={i === activeHint}
-                className={i === activeHint ? "active" : ""}
-                onMouseEnter={() => setHintIndex(i)}
-                onMouseDown={(e) => e.preventDefault() /* keep focus in the textarea */}
-                onClick={() => pickHint(c)}
+        <div className="composer-box">
+          {hints.length > 0 && (
+            <ul className="slash-hints" id="slash-hints" role="listbox" aria-label="Commands">
+              {hints.map((c, i) => (
+                <li
+                  key={c.name}
+                  id={`slash-hint-${i}`}
+                  role="option"
+                  aria-selected={i === activeHint}
+                  className={i === activeHint ? "active" : ""}
+                  onMouseEnter={() => setHintIndex(i)}
+                  onMouseDown={(e) => e.preventDefault() /* keep focus in the textarea */}
+                  onClick={() => pickHint(c)}
+                >
+                  <span className="slash-hints-cmd">{c.name}</span>{" "}
+                  <span className="muted">{c.hint}</span>
+                </li>
+              ))}
+              <li className="slash-hints-help muted" aria-hidden="true">↑↓ to move · Enter to pick · Esc to close</li>
+            </ul>
+          )}
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={(e) => typeInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return; // IME: Enter confirms the composition
+              const action = hintKey(e, hints, activeHint);
+              if (action.kind !== "none") {
+                e.preventDefault();
+                if (action.kind === "move") setHintIndex(action.index);
+                else if (action.kind === "pick") pickHint(action.command);
+                else setHintsClosedFor(input);
+                return;
+              }
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void ask();
+              }
+            }}
+            placeholder={mode === "grounded" ? "Ask your notes…  ( / for commands )" : "Ask anything…  ( / for commands )"}
+            rows={1}
+            aria-label="Question"
+            aria-autocomplete="list"
+            aria-controls={hints.length > 0 ? "slash-hints" : undefined}
+            aria-activedescendant={hints.length > 0 ? `slash-hint-${activeHint}` : undefined}
+          />
+          <div className="composer-toolbar">
+            <div className="mode-toggle" role="radiogroup" aria-label="Answer mode" onKeyDown={onModeKeyDown}>
+              <button
+                ref={groundedRef}
+                type="button"
+                role="radio"
+                aria-checked={mode === "grounded"}
+                tabIndex={mode === "grounded" ? 0 : -1}
+                className={mode === "grounded" ? "on" : ""}
+                onClick={() => setMode("grounded")}
+                title="Answer only from your notes, with sources"
               >
-                <b>{c.name}</b> <span className="muted">{c.hint}</span>
-              </li>
-            ))}
-            <li className="slash-hints-help muted" aria-hidden="true">↑↓ to move · Enter to pick · Esc to close</li>
-          </ul>
-        )}
-        <textarea
-          ref={inputRef}
-          value={input}
-          onChange={(e) => typeInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return; // IME: Enter confirms the composition
-            const action = hintKey(e, hints, activeHint);
-            if (action.kind !== "none") {
-              e.preventDefault();
-              if (action.kind === "move") setHintIndex(action.index);
-              else if (action.kind === "pick") pickHint(action.command);
-              else setHintsClosedFor(input);
-              return;
-            }
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void ask();
-            }
-          }}
-          placeholder={mode === "grounded" ? "Ask your notes… (/ for commands)" : "Ask the model (general knowledge)… (/ for commands)"}
-          rows={2}
-          aria-label="Question"
-          aria-autocomplete="list"
-          aria-controls={hints.length > 0 ? "slash-hints" : undefined}
-          aria-activedescendant={hints.length > 0 ? `slash-hint-${activeHint}` : undefined}
-        />
-        {streaming ? (
-          <button type="button" onClick={() => abortRef.current?.abort()}>
-            Stop
-          </button>
-        ) : (
-          <button type="submit" className="primary" disabled={!parseSlash(input, mode).question}>
-            Ask
-          </button>
-        )}
+                My notes
+              </button>
+              <button
+                ref={generalRef}
+                type="button"
+                role="radio"
+                aria-checked={mode === "general"}
+                tabIndex={mode === "general" ? 0 : -1}
+                className={mode === "general" ? "on general" : ""}
+                onClick={() => setMode("general")}
+                title="Answer from the model's general knowledge, not your notes"
+              >
+                General
+              </button>
+            </div>
+            <div className="composer-actions">
+              <span className="composer-hint">Enter to send · Shift+Enter for a new line</span>
+              {streaming ? (
+                <button type="button" className="composer-submit" onClick={() => abortRef.current?.abort()}>
+                  <StopIcon />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <button type="submit" className="primary composer-submit" disabled={!parseSlash(input, mode).question}>
+                  <ArrowUpIcon />
+                  <span>Ask</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       </form>
     </div>
   );

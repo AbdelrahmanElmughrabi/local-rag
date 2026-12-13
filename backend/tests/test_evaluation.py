@@ -305,3 +305,28 @@ def test_cli_prints_precision_and_recall_for_find_questions(tmp_path, capsys):
     find = next(r for r in data["answers"]["results"] if r["mode"] == "find")
     assert find["recall"] is not None and find["precision"] is not None
     assert "find: precision" in capsys.readouterr().out
+
+
+def test_cli_passes_embed_context_to_ollama_embedder(tmp_path, monkeypatch):
+    from localrag.config import load_config
+
+    seen = []
+
+    def fake_embedder(url, model, context):
+        seen.append((url, model, context))
+        return FakeEmbedder()
+
+    monkeypatch.setattr("localrag.evaluation.OllamaEmbedder", fake_embedder)
+    code = main(
+        [
+            "--questions",
+            str(DEMO),
+            "--data-dir",
+            str(tmp_path / "d"),
+            "--out",
+            str(tmp_path / "results"),
+        ]
+    )
+    assert code == 0
+    cfg = load_config()
+    assert seen == [(cfg.ollama_url, cfg.embed_model, cfg.embed_context or None)]

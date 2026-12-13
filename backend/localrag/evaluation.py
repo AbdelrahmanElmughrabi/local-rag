@@ -329,7 +329,9 @@ def main(argv: list[str] | None = None) -> int:
     threshold = config.not_found_threshold if args.threshold is None else args.threshold
 
     embedder = (
-        FakeEmbedder() if args.fake else OllamaEmbedder(config.ollama_url, config.embed_model)
+        FakeEmbedder()
+        if args.fake
+        else OllamaEmbedder(config.ollama_url, config.embed_model, config.embed_context or None)
     )
     data_dir = args.data_dir or config.data_dir / "eval" / safe_dir_name(name)
     index = Index(data_dir / "index", embedder)

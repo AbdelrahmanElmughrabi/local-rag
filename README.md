@@ -131,3 +131,7 @@ uv run python -m localrag.evaluation --questions ../eval/demo/questions.yaml --a
 ```
 
 With the default models, the demo set finds and cites the right note for all 12 answerable questions and declines the one that isn't in the notes. It has only 8 notes, so treat it as a regression check, not a benchmark. The search and answer settings were tuned this way; see [ADR-0013](docs/adr/0013-retrieval-and-generation-settings.md).
+
+## License
+
+[MIT](LICENSE)

@@ -24,12 +24,28 @@ describe("parseSlash", () => {
   it("gives an empty Question for a bare command", () => {
     expect(parseSlash("/find", "grounded")).toEqual({ mode: "find", question: "" });
   });
+
+  it("recognizes /filter as an action and keeps trailing text as the Question", () => {
+    expect(parseSlash("/filter", "grounded")).toEqual({ mode: "grounded", question: "", action: "filter" });
+    expect(parseSlash("/filter how much sun?", "general")).toEqual({
+      mode: "general",
+      question: "how much sun?",
+      action: "filter",
+    });
+    expect(parseSlash("  /FILTER  line 1\nline 2 ", "grounded")).toEqual({
+      mode: "grounded",
+      question: "line 1\nline 2",
+      action: "filter",
+    });
+  });
 });
 
 describe("slashHints", () => {
   it("lists all commands for a lone slash and filters by prefix", () => {
-    expect(slashHints("/").map((c) => c.name)).toEqual(["/find", "/notes", "/general"]);
+    expect(slashHints("/").map((c) => c.name)).toEqual(["/find", "/notes", "/general", "/filter"]);
     expect(slashHints("/g").map((c) => c.name)).toEqual(["/general"]);
+    expect(slashHints("/fi").map((c) => c.name)).toEqual(["/find", "/filter"]);
+    expect(slashHints("/fil").map((c) => c.name)).toEqual(["/filter"]);
   });
 
   it("is empty once the command is typed out or for plain text", () => {
@@ -49,10 +65,11 @@ describe("hintKey", () => {
   });
 
   it("moves the highlight with the arrow keys, wrapping round", () => {
+    const last = all.length - 1;
     expect(hintKey(key("ArrowDown"), all, 0)).toEqual({ kind: "move", index: 1 });
-    expect(hintKey(key("ArrowDown"), all, 2)).toEqual({ kind: "move", index: 0 });
-    expect(hintKey(key("ArrowUp"), all, 0)).toEqual({ kind: "move", index: 2 });
-    expect(hintKey(key("ArrowUp"), all, 2)).toEqual({ kind: "move", index: 1 });
+    expect(hintKey(key("ArrowDown"), all, last)).toEqual({ kind: "move", index: 0 });
+    expect(hintKey(key("ArrowUp"), all, 0)).toEqual({ kind: "move", index: last });
+    expect(hintKey(key("ArrowUp"), all, last)).toEqual({ kind: "move", index: last - 1 });
   });
 
   it("picks the highlighted command with Enter or Tab", () => {

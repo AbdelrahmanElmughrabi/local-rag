@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { lastMode } from "../lib/answer";
 import { clampTextareaHeight, toggleModeKey } from "../lib/composer";
+import { createSaveQueue, filterSummary } from "../lib/filters";
 import { hintKey, parseSlash, slashHints, type SlashCommand } from "../lib/slash";
-import type { Citation, ConversationDetail, Mode, ToggleMode, Vault } from "../lib/types";
+import type { Citation, Conversation, ConversationDetail, Filters, Mode, ToggleMode, Vault } from "../lib/types";
 import { Answer } from "./Answer";
 import { ArrowUpIcon, StopIcon } from "./ComposerIcons";
 import { EmptyChat } from "./EmptyChat";
+import { FilterPicker } from "./FilterPicker";
 import { ScopePicker } from "./ScopePicker";
 import { ErrorNote, errorText } from "./ErrorNote";
 
@@ -42,11 +44,20 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   const generalRef = useRef<HTMLButtonElement>(null);
   const [hintIndex, setHintIndex] = useState(0);
   const [hintsClosedFor, setHintsClosedFor] = useState<string | null>(null); // Escape hides the list until the input changes
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterQueueRef = useRef<ReturnType<typeof createSaveQueue<Filters | null, Conversation>> | null>(null);
 
   async function load(initial = false) {
+    const queue = filterQueueRef.current;
+    const wasBusy = queue?.busy() ?? false;
+    const startVersion = queue?.version() ?? 0;
     try {
       const c = await api.conversation(conversationId);
-      setConv(c);
+      const keepFilters =
+        queue !== null &&
+        queue === filterQueueRef.current &&
+        (wasBusy || queue.version() !== startVersion);
+      setConv((cur) => (keepFilters && cur && cur.id === c.id ? { ...c, filters: cur.filters } : c));
       if (initial) setMode(lastMode(c.messages));
       setLoadError(null);
     } catch (e) {
@@ -56,8 +67,24 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   }
 
   useEffect(() => {
+    setFiltersOpen(false);
+    let active = true;
+    filterQueueRef.current = createSaveQueue(
+      (next) => api.setFilters(conversationId, next),
+      (saved) => {
+        if (active) setConv((cur) => (cur ? { ...cur, title: saved.title, updated_at: saved.updated_at } : cur));
+      },
+      (err) => {
+        if (!active) return;
+        void load();
+        alert(errorText(err));
+      },
+    );
     void load(true);
-    return () => abortRef.current?.abort();
+    return () => {
+      active = false;
+      abortRef.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
 
@@ -76,9 +103,21 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
 
   const streaming = pending !== null && !pending.done;
 
+  function changeFilters(next: Filters | null) {
+    setConv((cur) => (cur ? { ...cur, filters: next } : cur));
+    void filterQueueRef.current?.enqueue(next);
+  }
+
   async function ask() {
     const typed = input;
-    const { mode: askMode, question } = parseSlash(typed, mode); // a command overrides the toggle once
+    const parsed = parseSlash(typed, mode); // a command overrides the toggle once
+    if (parsed.action === "filter") {
+      setInput(parsed.question);
+      setHintsClosedFor(null);
+      setFiltersOpen(true);
+      return;
+    }
+    const { mode: askMode, question } = parsed;
     if (!question || streaming) return;
     setInput("");
     const p: Pending = { question, mode: askMode, text: "", citations: [], notFound: false, error: null, done: false };
@@ -88,6 +127,7 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
     const update = (patch: Partial<Pending>) => setPending((cur) => (cur ? { ...cur, ...patch } : cur));
     let failed = false;
     try {
+      await filterQueueRef.current?.idle(); // the backend reads the saved filters
       await api.ask(
         conversationId,
         question,
@@ -124,7 +164,10 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   if (!conv) return <div className="chat muted pad">Loading…</div>;
 
   const vaultById = new Map(vaults.map((v) => [v.id, v]));
+  const knownScope = conv.scope ? conv.scope.filter((id) => vaultById.has(id)) : null;
   const noVaults = vaults.length === 0;
+  const activeFilterSummary = filterSummary(conv.filters);
+  const parsedInput = parseSlash(input, mode);
   const hints = hintsClosedFor === input ? [] : slashHints(input);
   const activeHint = Math.min(hintIndex, Math.max(hints.length - 1, 0));
 
@@ -135,6 +178,11 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
   }
 
   function pickHint(c: SlashCommand) {
+    if ("action" in c && c.action === "filter") {
+      typeInput("");
+      setFiltersOpen(true);
+      return;
+    }
     typeInput(c.name + " ");
     inputRef.current?.focus();
   }
@@ -151,17 +199,32 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
     <div className="chat">
       <header className="chat-header">
         <h2 title={conv.title}>{conv.title}</h2>
-        <ScopePicker
-          vaults={vaults}
-          scope={conv.scope}
-          onChange={async (scope) => {
-            try {
-              setConv({ ...conv, ...(await api.setScope(conv.id, scope)) });
-            } catch (e) {
-              alert(errorText(e));
-            }
-          }}
-        />
+        <div className="chat-header-controls">
+          <ScopePicker
+            vaults={vaults}
+            scope={conv.scope}
+            onChange={async (scope) => {
+              try {
+                const saved = await api.setScope(conv.id, scope);
+                setConv((cur) =>
+                  cur && cur.id === saved.id
+                    ? { ...cur, scope: saved.scope, title: saved.title, updated_at: saved.updated_at }
+                    : cur,
+                );
+              } catch (e) {
+                alert(errorText(e));
+              }
+            }}
+          />
+          <FilterPicker
+            scope={knownScope}
+            filters={conv.filters}
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
+            onChange={changeFilters}
+            onOpenVaults={onOpenVaults}
+          />
+        </div>
       </header>
 
       <div className="messages">
@@ -172,7 +235,7 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
             onPickCommand={pickHint}
           />
         )}
-        {conv.messages.map((m) =>
+        {conv.messages.map((m, i) =>
           m.role === "user" ? (
             <div key={m.id} className="msg user">{m.content}</div>
           ) : (
@@ -183,6 +246,12 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
               citations={m.citations}
               notFound={m.not_found}
               vaultById={vaultById}
+              filterSummary={!pending && i === conv.messages.length - 1 && activeFilterSummary ? activeFilterSummary : undefined}
+              onClearFilters={
+                !pending && i === conv.messages.length - 1 && activeFilterSummary
+                  ? () => changeFilters(null)
+                  : undefined
+              }
             />
           ),
         )}
@@ -198,6 +267,8 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
               streaming={!pending.done}
               error={pending.error}
               onOpenVaults={onOpenVaults}
+              filterSummary={activeFilterSummary || undefined}
+              onClearFilters={activeFilterSummary ? () => changeFilters(null) : undefined}
             />
           </>
         )}
@@ -293,7 +364,7 @@ export function ChatView({ conversationId, vaults, onActivity, onOpenVaults, onM
                   <span>Stop</span>
                 </button>
               ) : (
-                <button type="submit" className="primary composer-submit" disabled={!parseSlash(input, mode).question}>
+                <button type="submit" className="primary composer-submit" disabled={!parsedInput.question && !parsedInput.action}>
                   <ArrowUpIcon />
                   <span>Ask</span>
                 </button>

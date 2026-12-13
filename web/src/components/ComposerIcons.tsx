@@ -32,3 +32,11 @@ export function ChevronDownIcon() {
     </svg>
   );
 }
+
+export function FilterIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.3V8.5l-4.2-5z" />
+    </svg>
+  );
+}

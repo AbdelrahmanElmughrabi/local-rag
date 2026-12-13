@@ -22,9 +22,7 @@ from localrag.notes import parse_note
 HOST = "http://127.0.0.1:8765"
 
 GARDEN = (
-    "# Garden\n"
-    "## Tomatoes\n"
-    "Tomatoes need full sun, deep watering and a sturdy cage for support.\n"
+    "# Garden\n## Tomatoes\nTomatoes need full sun, deep watering and a sturdy cage for support.\n"
 )
 
 

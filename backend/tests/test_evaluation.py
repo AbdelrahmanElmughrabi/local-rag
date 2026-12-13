@@ -26,7 +26,7 @@ def test_load_demo_questions():
     name, vault, questions = load_questions(DEMO)
     assert name == "demo"
     assert vault == DEMO.parent / "vault"
-    assert len(questions) == 13
+    assert len(questions) == 22
     assert questions[12].mode == "find" and questions[0].mode == "grounded"
     assert questions[5].expected == [["Recipes/Tomato Soup.md"], ["Recipes/Sourdough.md"]]
     assert questions[7].type == "unanswerable" and questions[7].expected == []
@@ -86,7 +86,7 @@ def test_cli_runs_demo_end_to_end(tmp_path, capsys):
     files = list(out.glob("demo-*.json"))
     assert len(files) == 1
     data = json.loads(files[0].read_text(encoding="utf-8"))
-    assert data["summary"]["answerable"] == 12
+    assert data["summary"]["answerable"] == 20
     assert data["summary"]["hits"] >= 5  # even bag-of-words fake finds most demo answers
     assert "hit@" in capsys.readouterr().out
 
@@ -123,7 +123,7 @@ def cite_note(name):
     def reply(msgs):
         text = msgs[-1].content
         if "standalone question" in msgs[0].content.lower():
-            return text.rsplit("Follow-up:", 1)[-1].strip()
+            return text.rsplit("Follow-up:", 1)[-1].partition("\n")[0].strip()
         for line in text.splitlines():
             if line.startswith("[") and f"] {name}" in line:
                 return f"It says so {line.split(']')[0]}]."
@@ -305,3 +305,42 @@ def test_cli_prints_precision_and_recall_for_find_questions(tmp_path, capsys):
     find = next(r for r in data["answers"]["results"] if r["mode"] == "find")
     assert find["recall"] is not None and find["precision"] is not None
     assert "find: precision" in capsys.readouterr().out
+
+
+def test_fake_reply_extracts_follow_up_only():
+    from localrag.assistant import REWRITE_SYSTEM
+    from localrag.evaluation import _fake_reply
+    from localrag.llm import Message
+
+    user = (
+        "Conversation:\nUser: Which sensor?\nAssistant: BME280 [1].\n"
+        "Follow-up: Did I use SQLite there too?\nStandalone question:"
+    )
+    assert _fake_reply([Message("system", REWRITE_SYSTEM), Message("user", user)]) == (
+        "Did I use SQLite there too?"
+    )
+
+
+def test_cli_passes_embed_context_to_ollama_embedder(tmp_path, monkeypatch):
+    from localrag.config import load_config
+
+    seen = []
+
+    def fake_embedder(url, model, context):
+        seen.append((url, model, context))
+        return FakeEmbedder()
+
+    monkeypatch.setattr("localrag.evaluation.OllamaEmbedder", fake_embedder)
+    code = main(
+        [
+            "--questions",
+            str(DEMO),
+            "--data-dir",
+            str(tmp_path / "d"),
+            "--out",
+            str(tmp_path / "results"),
+        ]
+    )
+    assert code == 0
+    cfg = load_config()
+    assert seen == [(cfg.ollama_url, cfg.embed_model, cfg.embed_context or None)]

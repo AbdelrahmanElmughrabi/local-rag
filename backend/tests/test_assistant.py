@@ -139,10 +139,48 @@ def test_follow_up_is_rewritten_before_search(world):
     events = run(a, cid, "and how much of it do they need?")
     rewrite_call = chat.calls[-2]
     assert is_rewrite(rewrite_call)
-    assert "Tell me about my garden" in rewrite_call[-1].content
+    assert rewrite_call[-1].content == (
+        "Conversation:\n"
+        "User: Tell me about my garden\n"
+        "Assistant: Full sun [1].\n"
+        "Follow-up: and how much of it do they need?\n"
+        "Standalone question:"
+    )
     assert "How much sun do tomatoes need?" in chat.calls[-1][-1].content
     cites = next(e for e in events if isinstance(e, Citations)).citations
     assert cites[0].path == "Garden.md"
+
+
+@pytest.mark.parametrize(
+    "reply_text",
+    [
+        "Standalone question: How much sun do tomatoes need?",
+        'standalone question: "How much sun do tomatoes need?"',
+    ],
+)
+def test_rewrite_strips_echoed_label(world, reply_text):
+    def reply(msgs):
+        return reply_text if is_rewrite(msgs) else "Full sun [1]."
+
+    chat = FakeChat(reply)
+    a = make(world, chat)
+    cid = world[1].create().id
+    run(a, cid, "Tell me about my garden")
+    run(a, cid, "and how much of it do they need?")
+    assert "Question: How much sun do tomatoes need?\n" in chat.calls[-1][-1].content
+
+
+@pytest.mark.parametrize("reply_text", ["Standalone question:", "standalone question:   "])
+def test_rewrite_label_only_falls_back_to_original_question(world, reply_text):
+    def reply(msgs):
+        return reply_text if is_rewrite(msgs) else "Full sun [1]."
+
+    chat = FakeChat(reply)
+    a = make(world, chat)
+    cid = world[1].create().id
+    run(a, cid, "Tell me about my garden")
+    run(a, cid, "Do tomatoes need full sun?")
+    assert "Question: Do tomatoes need full sun?\n" in chat.calls[-1][-1].content
 
 
 def test_general_mode_skips_notes_and_is_labelled(world):
@@ -371,3 +409,32 @@ def test_find_verdict_parsing(reply, expected):
     from localrag.assistant import _verdict
 
     assert _verdict(reply) == expected
+
+
+def test_find_mode_searches_with_rewritten_follow_up(world, monkeypatch):
+    index, convs, _ = world
+    searched = []
+    real_search = index.search
+
+    def spy_search(query, *args, **kwargs):
+        searched.append(query)
+        return real_search(query, *args, **kwargs)
+
+    monkeypatch.setattr(index, "search", spy_search)
+
+    def reply(msgs):
+        if is_rewrite(msgs):
+            return "Standalone question: Which notes mention tomatoes?"
+        if "YES or NO" in msgs[-1].content:
+            return judge({"Garden"})(msgs)
+        return "Keep receipts [1]."
+
+    chat = FakeChat(reply)
+    a = make(world, chat, threshold=0.0)
+    cid = convs.create().id
+    run(a, cid, "Tell me about taxes")
+    events = run(a, cid, "what about there?", mode="find")
+    assert searched[-1] == "Which notes mention tomatoes?"
+    assert "Question: Which notes mention tomatoes?" in chat.calls[-1][-1].content
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert [c.path for c in cites] == ["Garden.md"]

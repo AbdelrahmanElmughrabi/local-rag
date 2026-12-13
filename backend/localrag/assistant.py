@@ -38,9 +38,34 @@ reader as "you" (never "the user"). Put the excerpt number in square brackets af
 for example [2]. If the excerpts do not answer the question, reply with {NOT_FOUND_MARK} alone
 and nothing else."""
 
+# Worked examples are needed: instructions alone left "there too" unresolved on the default model.
 REWRITE_SYSTEM = """Rewrite the user's latest follow-up into a standalone question that can be
-understood without the conversation. Keep names and specifics. Reply with the standalone question
-only. If it is already standalone, repeat it unchanged."""
+understood without the conversation. Replace words that point back to the conversation, such as
+"there", "it", "that" or "too", with the name of what they refer to. Keep names, specifics and
+"I"/"my". If the follow-up is about something new, repeat it unchanged. Reply with the standalone
+question only.
+
+Examples:
+
+Conversation:
+User: Who designed the kitchen table?
+Assistant: You designed the kitchen table with Sam [1].
+Follow-up: Did I use oak there too?
+Standalone question: Did I use oak for the kitchen table?
+
+Conversation:
+User: When did I repaint the blue bike?
+Assistant: You repainted the blue bike in June [2].
+Follow-up: What about the red one?
+Standalone question: When did I repaint the red bike?
+
+Conversation:
+User: When did I repaint the blue bike?
+Assistant: You repainted the blue bike in June [2].
+Follow-up: What is my shoe size?
+Standalone question: What is my shoe size?"""
+
+REWRITE_LABEL = re.compile(r"^standalone question:\s*", re.IGNORECASE)
 
 FIND_SYSTEM = "You check whether one of the user's notes matches their question."
 
@@ -265,12 +290,16 @@ class Assistant:
             self._chat.stream(
                 [
                     Message("system", REWRITE_SYSTEM),
-                    Message("user", f"Conversation:\n{transcript}\n\nFollow-up: {question}"),
+                    Message(
+                        "user",
+                        f"Conversation:\n{transcript}\nFollow-up: {question}\nStandalone question:",
+                    ),
                 ]
             )
         ) as stream:
             reply = "".join(stream)
         line = next((ln.strip() for ln in reply.splitlines() if ln.strip()), "")
+        line = REWRITE_LABEL.sub("", line).strip()
         return line.strip('"').strip() or question
 
 

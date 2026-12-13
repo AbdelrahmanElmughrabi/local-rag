@@ -247,7 +247,7 @@ a { color: var(--accent); }
 }
 .chat-actions .icon:hover:not(:disabled) { color: var(--fg); }
 .chat-actions .icon.chat-delete:hover:not(:disabled) { color: var(--danger); }
-.chat-empty {
+.chat-list .chat-empty {
   display: block;
   padding: var(--sp-3) var(--sp-2);
   color: var(--muted);

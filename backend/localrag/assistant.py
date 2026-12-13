@@ -19,6 +19,7 @@ from typing import Literal
 
 from localrag.conversations import Conversations
 from localrag.conversations import Message as SavedMessage
+from localrag.filters import FiltersNotReady
 from localrag.index import Hit, Index, IndexNeedsRebuild
 from localrag.llm import ChatModel, LLMError, Message, ModelNotFound
 
@@ -110,7 +111,8 @@ class Done:
 
 @dataclass(frozen=True)
 class Error:
-    kind: str  # llm_unavailable | model_not_found | index_needs_rebuild | no_vaults
+    # llm_unavailable | model_not_found | index_needs_rebuild | filters_not_ready | no_vaults
+    kind: str
     message: str
 
 
@@ -162,24 +164,26 @@ class Assistant:
                 **fields,
             ).id
 
-        return self._run(save, conversation.scope, question, history, mode)
+        return self._run(save, conversation.scope, conversation.filters, question, history, mode)
 
     # --- flow -------------------------------------------------------------------------
 
-    def _run(self, save, scope, question, history, mode) -> Iterator[AnswerEvent]:
+    def _run(self, save, scope, filters, question, history, mode) -> Iterator[AnswerEvent]:
         try:
             if mode == "general":
                 yield from self._general(save, question, history)
             elif mode == "find":
-                yield from self._find(save, scope, question, history)
+                yield from self._find(save, scope, filters, question, history)
             else:
-                yield from self._grounded(save, scope, question, history)
+                yield from self._grounded(save, scope, filters, question, history)
         except ModelNotFound as e:
             yield Error("model_not_found", str(e))
         except LLMError as e:
             yield Error("llm_unavailable", str(e))
         except IndexNeedsRebuild as e:
             yield Error("index_needs_rebuild", str(e))
+        except FiltersNotReady as e:
+            yield Error("filters_not_ready", str(e))
 
     def _general(self, save, question, history) -> Iterator[AnswerEvent]:
         messages = [
@@ -198,14 +202,14 @@ class Assistant:
         registered = self._all_vaults()
         return registered if scope is None else set(scope) & registered
 
-    def _grounded(self, save, scope, question, history) -> Iterator[AnswerEvent]:
+    def _grounded(self, save, scope, filters, question, history) -> Iterator[AnswerEvent]:
         search_scope = self._search_scope(scope)
         if not search_scope:
             yield NO_VAULTS
             return
 
         standalone = self._standalone(question, history)
-        hits = self._index.search(standalone, search_scope, self.k, self.per_note)
+        hits = self._index.search(standalone, search_scope, self.k, self.per_note, filters=filters)
         # The threshold decides whether anything relevant exists; once it does, the model
         # sees every top-k source (a weaker-scoring Chunk may hold the answer).
         if not hits or max(h.score for h in hits) < self.threshold:  # ranked by RRF, not score
@@ -231,7 +235,7 @@ class Assistant:
         yield Citations(citations)
         yield Done(save(answer, mode="grounded", citations=[asdict(c) for c in citations]))
 
-    def _find(self, save, scope, question, history) -> Iterator[AnswerEvent]:
+    def _find(self, save, scope, filters, question, history) -> Iterator[AnswerEvent]:
         search_scope = self._search_scope(scope)
         if not search_scope:
             yield NO_VAULTS
@@ -240,7 +244,9 @@ class Assistant:
         standalone = self._standalone(question, history)
         # Search twice as wide: with per_note=1 the best Chunk of each Note comes first, and
         # extra slots are refilled with second Chunks of the same Notes (dropped below).
-        hits = self._index.search(standalone, search_scope, 2 * self.find_candidates, 1)
+        hits = self._index.search(
+            standalone, search_scope, 2 * self.find_candidates, 1, filters=filters
+        )
         if not hits or max(h.score for h in hits) < self.threshold:
             yield from self._not_found(save, "find")
             return

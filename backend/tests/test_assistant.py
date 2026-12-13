@@ -2,6 +2,7 @@ import pytest
 
 from localrag.assistant import Assistant, Citations, Done, Error, NotFound, Token
 from localrag.conversations import ConversationNotFound, Conversations
+from localrag.filters import Filters, FiltersNotReady
 from localrag.index import Index
 from localrag.llm import LLMUnavailable
 from localrag.llm.fake import FakeChat, FakeEmbedder
@@ -409,6 +410,94 @@ def test_find_verdict_parsing(reply, expected):
     from localrag.assistant import _verdict
 
     assert _verdict(reply) == expected
+
+
+# --- filters ------------------------------------------------------------------------------
+
+
+def test_filtered_grounded_answer_only_sees_matching_notes(tmp_path):
+    index = Index(tmp_path / "idx", FakeEmbedder())
+    index.put_note(
+        "v1",
+        "Plants/Garden.md",
+        "h1",
+        parse_note("---\ntags: [garden]\n---\n" + GARDEN, "Plants/Garden.md"),
+        date="2026-05-01",
+    )
+    index.put_note(
+        "v1",
+        "Finance/Taxes.md",
+        "h2",
+        parse_note("---\ntags: [finance]\n---\n" + TAXES, "Finance/Taxes.md"),
+        date="2025-01-01",
+    )
+    convs = Conversations(tmp_path / "data")
+    chat = FakeChat(["Answer [1]."])
+    a = Assistant(index, convs, chat, lambda: {"v1"}, threshold=0.0)
+
+    cid = convs.create(filters=Filters.build(tags=["garden"])).id
+    events = run(a, cid, "tomatoes receipts")
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert {c.path for c in cites} == {"Plants/Garden.md"}
+    assert "Taxes" not in chat.calls[0][-1].content
+
+
+def test_filtered_find_only_sees_matching_notes(tmp_path):
+    index = Index(tmp_path / "idx", FakeEmbedder())
+    index.put_note(
+        "v1",
+        "Plants/Garden.md",
+        "h1",
+        parse_note("---\ntags: [garden]\n---\n" + GARDEN, "Plants/Garden.md"),
+        date="2026-05-01",
+    )
+    index.put_note(
+        "v1",
+        "Finance/Taxes.md",
+        "h2",
+        parse_note("---\ntags: [finance]\n---\n" + TAXES, "Finance/Taxes.md"),
+        date="2025-01-01",
+    )
+    convs = Conversations(tmp_path / "data")
+    chat = FakeChat(judge({"Garden", "Taxes"}))
+    a = Assistant(index, convs, chat, lambda: {"v1"}, threshold=0.0)
+
+    cid = convs.create(filters=Filters.build(folders=["Finance"])).id
+    events = run(a, cid, "tomatoes receipts", mode="find")
+    cites = next(e for e in events if isinstance(e, Citations)).citations
+    assert [c.path for c in cites] == ["Finance/Taxes.md"]
+    assert len(chat.calls) == 1
+
+
+def test_general_mode_ignores_filters(world, monkeypatch):
+    index, convs, vaults = world
+
+    def fail_search(*_a, **_k):
+        raise FiltersNotReady("sync needed")
+
+    monkeypatch.setattr(index, "search", fail_search)
+    chat = FakeChat(["Paris."])
+    a = Assistant(index, convs, chat, lambda: set(vaults), threshold=0.0)
+    cid = convs.create(filters=Filters.build(tags=["garden"])).id
+    events = run(a, cid, "Capital of France?", mode="general")
+    assert answer_text(events) == "Paris."
+    assert isinstance(events[-1], Done)
+
+
+def test_filters_not_ready_is_an_error_and_saves_nothing(world, monkeypatch):
+    index, convs, vaults = world
+
+    def not_ready(*_a, **_k):
+        raise FiltersNotReady("Filters need a sync first.")
+
+    monkeypatch.setattr(index, "search", not_ready)
+    a = Assistant(index, convs, FakeChat(["unused"]), lambda: set(vaults), threshold=0.0)
+    cid = convs.create(filters=Filters.build(tags=["garden"])).id
+    events = run(a, cid, "tomatoes")
+    assert isinstance(events[-1], Error) and events[-1].kind == "filters_not_ready"
+    assert "sync" in events[-1].message.lower()
+    assert convs.messages(cid) == []
+    assert convs.get(cid).title == "New conversation"
 
 
 def test_find_mode_searches_with_rewritten_follow_up(world, monkeypatch):

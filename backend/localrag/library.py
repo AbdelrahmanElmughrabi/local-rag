@@ -21,6 +21,7 @@ from pathlib import Path
 from localrag.index import Index, IndexNeedsRebuild
 from localrag.llm import LLMError
 from localrag.loaders import LOADABLE_SUFFIXES, LoaderError, load_note
+from localrag.notes import note_date
 from localrag.sqlite import connect
 
 ALWAYS_SKIP_DIRS = {".obsidian", ".trash", ".git"}
@@ -239,7 +240,13 @@ class Library:
                         report.unchanged += 1
                         continue
                     parsed = load_note(raw, rel)
-                    self._index.put_note(vault_id, rel, digest, parsed)
+                    self._index.put_note(
+                        vault_id,
+                        rel,
+                        digest,
+                        parsed,
+                        date=note_date(parsed.frontmatter, rel, file.stat().st_mtime),
+                    )
                     if parsed.warning:
                         report.errors.append((rel, parsed.warning))
                     (report.updated if rel in known else report.added).append(rel)
@@ -253,8 +260,10 @@ class Library:
                     break
                 except LoaderError as e:
                     report.errors.append((rel, str(e)))
+                    self._fallback_metadata(vault_id, rel, file, known)
                 except Exception as e:
                     report.errors.append((rel, _readable(e)))
+                    self._fallback_metadata(vault_id, rel, file, known)
                 finally:
                     self._set_progress(vault_id, done, total)
 
@@ -272,6 +281,18 @@ class Library:
             self._clear_progress(vault_id)
         report.seconds = round(time.monotonic() - started, 2)
         return report
+
+    def _fallback_metadata(
+        self, vault_id: str, rel: str, file: Path, known: dict[str, str]
+    ) -> None:
+        """Unblock filters when an upgraded Note fails to read; next sync will retry it."""
+        if known.get(rel) != "":
+            return
+        try:
+            mtime: float | None = file.stat().st_mtime
+        except OSError:
+            mtime = None
+        self._index.set_path_metadata(vault_id, rel, date=note_date({}, rel, mtime))
 
     def _note_files(self, root: Path):
         """Yield (relative posix path, file) for every Note, in a stable order."""

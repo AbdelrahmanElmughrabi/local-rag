@@ -42,6 +42,10 @@ _Avoid_: source, reference
 The set of **Vaults** a **Question** is allowed to search.
 _Avoid_: filter, context
 
+**Filters**:
+The tags, folders and dates that narrow a **Question** inside its **Scope**.
+_Avoid_: facets, query options
+
 ## Surfaces
 
 **Main view**:

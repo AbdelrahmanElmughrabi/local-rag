@@ -1,26 +1,35 @@
-// Slash commands in the chat input: pick the mode for one Question.
+// Slash commands in the chat input: pick the mode for one Question, or run a UI action.
 import type { Mode } from "./types";
 
-export interface SlashCommand {
-  name: string; // typed with a leading "/"
-  mode: Mode;
-  hint: string;
-}
+export type SlashAction = "filter";
+
+export type SlashCommand =
+  | { name: string; mode: Mode; hint: string }
+  | { name: string; action: SlashAction; hint: string };
 
 export const SLASH_COMMANDS: SlashCommand[] = [
   { name: "/find", mode: "find", hint: "list the notes that match" },
   { name: "/notes", mode: "grounded", hint: "answer from your notes" },
   { name: "/general", mode: "general", hint: "answer from general knowledge" },
+  { name: "/filter", action: "filter", hint: "limit this chat by tag, folder or date" },
 ];
 
-/** The mode and Question to send: a known command overrides `fallback` for this Question only.
- *  Unknown commands are sent as written. */
-export function parseSlash(input: string, fallback: Mode): { mode: Mode; question: string } {
+export interface ParsedSlash {
+  mode: Mode;
+  question: string;
+  action?: SlashAction;
+}
+
+/** The mode and Question to send: a known command overrides `fallback` for this Question only,
+ *  or returns an action (like opening filters) while keeping any trailing text. Unknown commands are sent as written. */
+export function parseSlash(input: string, fallback: Mode): ParsedSlash {
   const text = input.trim();
   const m = /^(\/\w+)(?:\s+([\s\S]*))?$/.exec(text);
   const command = m && SLASH_COMMANDS.find((c) => c.name === m[1].toLowerCase());
   if (!command) return { mode: fallback, question: text };
-  return { mode: command.mode, question: (m[2] ?? "").trim() };
+  const question = (m[2] ?? "").trim();
+  if ("action" in command) return { mode: fallback, question, action: command.action };
+  return { mode: command.mode, question };
 }
 
 /** Commands to suggest while the user is typing one (input starts with "/" and no space yet). */

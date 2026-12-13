@@ -9,11 +9,12 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from localrag import __version__, folder_picker
 from localrag.assistant import Assistant, Citations, Done, Error, NotFound, Token
 from localrag.conversations import Conversation, Conversations
+from localrag.filters import Filters
 from localrag.index import Index
 from localrag.library import Library, VaultNotFound
 
@@ -29,14 +30,33 @@ class UpdateVault(BaseModel):
     description: str | None = None
 
 
+class FiltersBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tags: list[str] = []
+    folders: list[str] = []
+    date_from: str | None = None
+    date_to: str | None = None
+
+    def to_filters(self) -> Filters | None:
+        f = Filters.build(
+            tags=self.tags,
+            folders=self.folders,
+            date_from=self.date_from,
+            date_to=self.date_to,
+        )
+        return f if f.active else None
+
+
 class NewConversation(BaseModel):
     scope: list[str] | None = None
     title: NonEmpty | None = None
+    filters: FiltersBody | None = None
 
 
 class EditConversation(BaseModel):
     title: NonEmpty | None = None
     scope: list[str] | None = None
+    filters: FiltersBody | None = None
 
 
 class Ask(BaseModel):
@@ -48,9 +68,21 @@ class SetChatModel(BaseModel):
     name: NonEmpty
 
 
+def _filters_dict(f: Filters | None) -> dict[str, Any] | None:
+    if f is None or not f.active:
+        return None
+    return {
+        "tags": list(f.tags),
+        "folders": list(f.folders),
+        "date_from": f.date_from,
+        "date_to": f.date_to,
+    }
+
+
 def _conversation(c: Conversation) -> dict[str, Any]:
     d = asdict(c)
     d["scope"] = None if c.scope is None else sorted(c.scope)
+    d["filters"] = _filters_dict(c.filters)
     return d
 
 
@@ -146,6 +178,10 @@ def build_router(
         q: Annotated[NonEmpty, Query()],
         vault_id: str | None = None,
         limit: Annotated[int, Query(ge=1, le=50)] = 8,
+        tag: Annotated[list[str] | None, Query()] = None,
+        folder: Annotated[list[str] | None, Query()] = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
     ) -> list[dict]:
         all_ids = library.vault_ids()
         vid = (vault_id or "").strip() or None
@@ -155,7 +191,23 @@ def build_router(
             scope = {vid}
         else:
             scope = all_ids
-        return [asdict(h) for h in index.search(q, scope, limit=limit)]
+        filters = Filters.build(tags=tag, folders=folder, date_from=date_from, date_to=date_to)
+        return [asdict(h) for h in index.search(q, scope, limit=limit, filters=filters)]
+
+    @r.get("/filters")
+    def filter_options(
+        vault_id: Annotated[list[str] | None, Query()] = None,
+    ) -> dict[str, Any]:
+        all_ids = library.vault_ids()
+        ids = [v.strip() for v in (vault_id or []) if v.strip()]
+        if ids:
+            for vid in ids:
+                if vid not in all_ids:
+                    raise VaultNotFound(f"No vault with id '{vid}'.")
+            scope = set(ids)
+        else:
+            scope = all_ids
+        return index.filter_options(scope)
 
     # --- conversations --------------------------------------------------------------
 
@@ -166,7 +218,8 @@ def build_router(
     @r.post("/conversations", status_code=201)
     def create_conversation(body: NewConversation) -> dict:
         scope = None if body.scope is None else set(body.scope)
-        return _conversation(conversations.create(scope=scope, title=body.title))
+        filters = body.filters.to_filters() if body.filters is not None else None
+        return _conversation(conversations.create(scope=scope, title=body.title, filters=filters))
 
     @r.get("/conversations/{conversation_id}")
     def get_conversation(conversation_id: str) -> dict:
@@ -176,12 +229,19 @@ def build_router(
 
     @r.patch("/conversations/{conversation_id}")
     def edit_conversation(conversation_id: str, body: EditConversation) -> dict:
+        # Validate before writing so a bad filter leaves title and scope unchanged.
+        filters_set = "filters" in body.model_fields_set
+        new_filters = (
+            body.filters.to_filters() if filters_set and body.filters is not None else None
+        )
         if body.title is not None:
             conversations.rename(conversation_id, body.title)
         if "scope" in body.model_fields_set:
             conversations.set_scope(
                 conversation_id, None if body.scope is None else set(body.scope)
             )
+        if filters_set:
+            conversations.set_filters(conversation_id, new_filters)
         return _conversation(conversations.get(conversation_id))
 
     @r.delete("/conversations/{conversation_id}", status_code=204)

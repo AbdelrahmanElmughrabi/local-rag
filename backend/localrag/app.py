@@ -18,6 +18,7 @@ from localrag.assistant import Assistant
 from localrag.autosync import AutoSync
 from localrag.config import Config, load_settings, save_settings
 from localrag.conversations import ConversationNotFound, Conversations
+from localrag.filters import FiltersNotReady, InvalidFilters
 from localrag.folder_picker import FolderPickerUnavailable
 from localrag.index import Index, IndexNeedsRebuild
 from localrag.library import Library, VaultError, VaultNotFound
@@ -193,7 +194,9 @@ def create_app(
     app.add_exception_handler(ConversationNotFound, handler(404, "not_found"))
     app.add_exception_handler(VaultError, handler(400, "vault_error"))
     app.add_exception_handler(InvalidModel, handler(400, "invalid_model"))
+    app.add_exception_handler(InvalidFilters, handler(400, "invalid_filters"))
     app.add_exception_handler(IndexNeedsRebuild, handler(409, "index_needs_rebuild"))
+    app.add_exception_handler(FiltersNotReady, handler(409, "filters_not_ready"))
     app.add_exception_handler(ModelNotFound, handler(503, "model_not_found"))
     app.add_exception_handler(LLMError, handler(503, "llm_unavailable"))
     app.add_exception_handler(FolderPickerUnavailable, handler(503, "folder_picker_unavailable"))

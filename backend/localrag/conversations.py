@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from localrag.filters import Filters
 from localrag.sqlite import connect
 
 DEFAULT_TITLE = "New conversation"
@@ -32,6 +33,7 @@ class Conversation:
     scope: frozenset[str] | None  # None = all registered Vaults
     created_at: str
     updated_at: str
+    filters: Filters | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,32 @@ def _scope_json(scope: set[str] | frozenset[str] | None) -> str | None:
     return None if scope is None else json.dumps(sorted(scope))
 
 
+def _filters_json(filters: Filters | None) -> str | None:
+    if filters is None or not filters.active:
+        return None
+    return json.dumps(
+        {
+            "tags": list(filters.tags),
+            "folders": list(filters.folders),
+            "date_from": filters.date_from,
+            "date_to": filters.date_to,
+        }
+    )
+
+
+def _filters_from_json(raw: str | None) -> Filters | None:
+    if raw is None:
+        return None
+    data = json.loads(raw)
+    f = Filters(
+        tags=tuple(data.get("tags") or ()),
+        folders=tuple(data.get("folders") or ()),
+        date_from=data.get("date_from"),
+        date_to=data.get("date_to"),
+    )
+    return f if f.active else None
+
+
 class Conversations:
     def __init__(self, data_dir: Path):
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -62,7 +90,7 @@ class Conversations:
             db.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS conversations (
-                    id TEXT PRIMARY KEY, title TEXT NOT NULL, scope TEXT,
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, scope TEXT, filters TEXT,
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                     activity INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS messages (
@@ -75,16 +103,33 @@ class Conversations:
                     ON messages(conversation_id, id);
                 """
             )
+            cols = {r["name"] for r in db.execute("PRAGMA table_info(conversations)")}
+            if "filters" not in cols:
+                db.execute("ALTER TABLE conversations ADD COLUMN filters TEXT")
 
     # --- conversations ------------------------------------------------------------
 
-    def create(self, scope: set[str] | None = None, title: str | None = None) -> Conversation:
+    def create(
+        self,
+        scope: set[str] | None = None,
+        title: str | None = None,
+        filters: Filters | None = None,
+    ) -> Conversation:
         cid, now = uuid.uuid4().hex[:12], _now()
         with connect(self._path) as db:
             db.execute(
-                "INSERT INTO conversations VALUES (?,?,?,?,?,"
+                "INSERT INTO conversations"
+                " (id, title, scope, filters, created_at, updated_at, activity)"
+                " VALUES (?,?,?,?,?,?,"
                 " (SELECT COALESCE(MAX(activity), 0) + 1 FROM conversations))",
-                (cid, (title or "").strip() or DEFAULT_TITLE, _scope_json(scope), now, now),
+                (
+                    cid,
+                    (title or "").strip() or DEFAULT_TITLE,
+                    _scope_json(scope),
+                    _filters_json(filters),
+                    now,
+                    now,
+                ),
             )
         return self.get(cid)
 
@@ -105,6 +150,9 @@ class Conversations:
 
     def set_scope(self, conversation_id: str, scope: set[str] | None) -> None:
         self._update(conversation_id, "scope = ?", _scope_json(scope))
+
+    def set_filters(self, conversation_id: str, filters: Filters | None) -> None:
+        self._update(conversation_id, "filters = ?", _filters_json(filters))
 
     def delete(self, conversation_id: str) -> None:
         with connect(self._path) as db:
@@ -216,7 +264,14 @@ class Conversations:
     @staticmethod
     def _conversation(row: sqlite3.Row) -> Conversation:
         scope = None if row["scope"] is None else frozenset(json.loads(row["scope"]))
-        return Conversation(row["id"], row["title"], scope, row["created_at"], row["updated_at"])
+        return Conversation(
+            row["id"],
+            row["title"],
+            scope,
+            row["created_at"],
+            row["updated_at"],
+            _filters_from_json(row["filters"]),
+        )
 
     @staticmethod
     def _message(row: sqlite3.Row) -> Message:

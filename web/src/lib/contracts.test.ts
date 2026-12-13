@@ -69,11 +69,34 @@ describe("REST route contracts", () => {
     { name: "sync_all", expectedPath: "/api/vaults/sync", invoke: (api) => api.syncAll() },
     { name: "rebuild_index", expectedPath: "/api/index/rebuild", invoke: (api) => api.rebuildIndex() },
     { name: "search", expectedPath: "/api/search?q=Tomatoes&limit=8", invoke: (api) => api.search("Tomatoes") },
+    {
+      name: "search_filtered",
+      expectedPath: "/api/search?q=Tomatoes&limit=8&tag=garden&folder=Plants&date_from=2026-01-01",
+      invoke: (api) =>
+        api.search("Tomatoes", null, 8, {
+          tags: ["garden"],
+          folders: ["Plants"],
+          date_from: "2026-01-01",
+          date_to: null,
+        }),
+    },
+    { name: "filter_options", expectedPath: "/api/filters?vault_id=v1", invoke: (api) => api.filterOptions(["v1"]) },
     { name: "remove_vault", expectedPath: "/api/vaults/v1", invoke: (api) => api.removeVault("v1") },
     { name: "create_conversation", expectedPath: "/api/conversations", invoke: (api) => api.createConversation(null) },
     { name: "list_conversations", expectedPath: "/api/conversations", invoke: (api) => api.conversations() },
     { name: "rename_conversation", expectedPath: "/api/conversations/c1", invoke: (api) => api.renameConversation("c1", "Garden notes") },
     { name: "set_scope", expectedPath: "/api/conversations/c1", invoke: (api) => api.setScope("c1", ["v1"]) },
+    {
+      name: "set_filters",
+      expectedPath: "/api/conversations/c1",
+      invoke: (api) =>
+        api.setFilters("c1", {
+          tags: ["garden"],
+          folders: ["Plants"],
+          date_from: "2026-01-01",
+          date_to: null,
+        }),
+    },
     { name: "get_conversation", expectedPath: "/api/conversations/c1", invoke: (api) => api.conversation("c1") },
     { name: "delete_conversation", expectedPath: "/api/conversations/c1", invoke: (api) => api.deleteConversation("c1") },
   ];

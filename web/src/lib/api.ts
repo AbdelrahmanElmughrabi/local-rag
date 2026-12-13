@@ -8,6 +8,8 @@ import type {
   Conversation,
   ConversationDetail,
   ErrorKind,
+  FilterOptions,
+  Filters,
   Mode,
   Models,
   PickedFolder,
@@ -86,10 +88,24 @@ export function createApi(fetchFn: Fetch = (...a) => fetch(...a)) {
     syncVault: (id: string) => json<SyncReport>("POST", `/vaults/${id}/sync`),
     syncAll: () => json<SyncReport[]>("POST", "/vaults/sync"),
     rebuildIndex: () => json<SyncReport[]>("POST", "/index/rebuild"),
-    search: (q: string, vaultId?: string | null, limit = 8) => {
+    search: (q: string, vaultId?: string | null, limit = 8, filters?: Filters | null) => {
       const params = new URLSearchParams({ q, limit: String(limit) });
       if (vaultId) params.set("vault_id", vaultId);
+      if (filters) {
+        for (const tag of filters.tags) params.append("tag", tag);
+        for (const folder of filters.folders) params.append("folder", folder);
+        if (filters.date_from) params.set("date_from", filters.date_from);
+        if (filters.date_to) params.set("date_to", filters.date_to);
+      }
       return json<SearchHit[]>("GET", `/search?${params}`);
+    },
+    filterOptions: (scope: string[] | null) => {
+      const params = new URLSearchParams();
+      if (scope) {
+        for (const id of scope) params.append("vault_id", id);
+      }
+      const qs = params.toString();
+      return json<FilterOptions>("GET", qs ? `/filters?${qs}` : "/filters");
     },
     conversations: () => json<Conversation[]>("GET", "/conversations"),
     createConversation: (scope: string[] | null = null) =>
@@ -99,6 +115,8 @@ export function createApi(fetchFn: Fetch = (...a) => fetch(...a)) {
       json<Conversation>("PATCH", `/conversations/${id}`, { title }),
     setScope: (id: string, scope: string[] | null) =>
       json<Conversation>("PATCH", `/conversations/${id}`, { scope }),
+    setFilters: (id: string, filters: Filters | null) =>
+      json<Conversation>("PATCH", `/conversations/${id}`, { filters }),
     deleteConversation: (id: string) => json<void>("DELETE", `/conversations/${id}`),
 
     /** Streams an Answer; calls onEvent per event. Resolves when the stream ends. */

@@ -1,9 +1,14 @@
 import json
+import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
+import lancedb
+import pyarrow as pa
 import pytest
 
+from localrag.filters import Filters, FiltersNotReady
 from localrag.index import Index
 from localrag.library import Library, VaultError, VaultNotFound
 from localrag.llm import LLMUnavailable
@@ -440,3 +445,292 @@ def test_sync_indexes_md_pdf_txt_and_reports_scanned_pdf_once(env):
     assert r2.added == [] and r2.updated == [] and r2.removed == []
     assert r2.unchanged == 5
     assert r2.errors == []
+
+
+def test_sync_stores_note_date_and_preserves_date_on_mtime_touch(env):
+    lib, index, tmp = env
+    root = make_vault(
+        tmp / "V",
+        {
+            "Work/Front.md": "---\ndate: 2026-04-10\ntags: [work]\n---\n# Front\nTomatoes front.",
+            "Journal/2026-05-02 Daily.md": "# Daily\nTomatoes daily.",
+            "Plain.md": "# Plain\nTomatoes plain.",
+        },
+    )
+    old_ts = datetime(2025, 11, 20, 10, 0).timestamp()
+    os.utime(root / "Plain.md", (old_ts, old_ts))
+
+    v = lib.add_vault(root)
+    lib.sync(v.id)
+
+    assert [
+        h.path
+        for h in index.search(
+            "tomatoes", {v.id}, filters=Filters.build(date_from="2026-04-10", date_to="2026-04-10")
+        )
+    ] == ["Work/Front.md"]
+    assert [
+        h.path
+        for h in index.search(
+            "tomatoes", {v.id}, filters=Filters.build(date_from="2026-05-02", date_to="2026-05-02")
+        )
+    ] == ["Journal/2026-05-02 Daily.md"]
+    assert [
+        h.path
+        for h in index.search(
+            "tomatoes", {v.id}, filters=Filters.build(date_from="2025-11-20", date_to="2025-11-20")
+        )
+    ] == ["Plain.md"]
+
+    # Touch mtime without changing content: sync skips it and stored date stays 2025-11-20
+    new_ts = datetime(2026, 8, 1, 12, 0).timestamp()
+    os.utime(root / "Plain.md", (new_ts, new_ts))
+    r2 = lib.sync(v.id)
+    assert r2.unchanged == 3 and r2.updated == []
+    assert [
+        h.path
+        for h in index.search(
+            "tomatoes", {v.id}, filters=Filters.build(date_from="2025-11-20", date_to="2025-11-20")
+        )
+    ] == ["Plain.md"]
+
+
+def test_old_schema_sync_backfills_metadata_without_re_embedding(tmp_path):
+    class CountingEmbedder(FakeEmbedder):
+        def __init__(self):
+            super().__init__()
+            self.calls: list[list[str]] = []
+
+        def embed(self, texts):
+            batch = list(texts)
+            self.calls.append(batch)
+            return super().embed(batch)
+
+    data = tmp_path / "data"
+    idx_dir = data / "index"
+    root = make_vault(
+        tmp_path / "V",
+        {
+            "Work/A.md": "---\ntags: [project/ai]\ndate: 2026-06-01\n---\n# A\nTomatoes grow well.",
+            "Home/B.md": "---\ntags: [garden]\n---\n# B\nBasil likes warm soil.",
+        },
+    )
+
+    # First sync populates library.db and embed_cache.db
+    initial_idx = Index(idx_dir, FakeEmbedder())
+    lib = Library(data, initial_idx)
+    v = lib.add_vault(root)
+    lib.sync(v.id)
+
+    # Replace LanceDB tables with OLD schema (no tags/folders/date columns)
+    db = lancedb.connect(str(idx_dir))
+    old_notes = [
+        {k: r[k] for k in ("vault_id", "path", "content_hash", "title")}
+        for r in db.open_table("notes").to_arrow().to_pylist()
+    ]
+    old_chunks = [
+        {
+            k: r[k]
+            for k in ("vault_id", "path", "title", "heading_path", "text", "ordinal", "vector")
+        }
+        for r in db.open_table("chunks").to_arrow().to_pylist()
+    ]
+    dim = len(old_chunks[0]["vector"])
+    db.drop_table("notes")
+    db.drop_table("chunks")
+    db.create_table(
+        "notes",
+        data=old_notes,
+        schema=pa.schema(
+            [
+                ("vault_id", pa.string()),
+                ("path", pa.string()),
+                ("content_hash", pa.string()),
+                ("title", pa.string()),
+            ]
+        ),
+    )
+    db.create_table(
+        "chunks",
+        data=old_chunks,
+        schema=pa.schema(
+            [
+                ("vault_id", pa.string()),
+                ("path", pa.string()),
+                ("title", pa.string()),
+                ("heading_path", pa.list_(pa.string())),
+                ("text", pa.string()),
+                ("ordinal", pa.int32()),
+                ("vector", pa.list_(pa.float32(), dim)),
+            ]
+        ),
+    )
+
+    # Reopen Index + Library with a CountingEmbedder
+    embedder = CountingEmbedder()
+    idx = Index(idx_dir, embedder)
+    lib2 = Library(data, idx)
+
+    # Unfiltered search works straight away
+    assert idx.search("tomatoes", {v.id})[0].path == "Work/A.md"
+
+    # Filtered search raises FiltersNotReady before embedding
+    embedder.calls.clear()
+    with pytest.raises(FiltersNotReady):
+        idx.search("tomatoes", {v.id}, filters=Filters.build(tags=["project"]))
+    assert embedder.calls == []
+
+    # Sync backfills metadata WITHOUT new embedder calls (vectors come from cache)
+    r1 = lib2.sync(v.id)
+    assert sorted(r1.updated) == ["Home/B.md", "Work/A.md"]
+    assert r1.added == [] and r1.removed == []
+    assert embedder.calls == []
+
+    # Filters now work
+    hits = idx.search(
+        "tomatoes",
+        {v.id},
+        filters=Filters.build(tags=["project"], folders=["Work"], date_from="2026-06-01"),
+    )
+    assert [h.path for h in hits] == ["Work/A.md"]
+    assert idx.filter_options({v.id})["ready"] is True
+
+    # Second sync reports everything unchanged
+    r2 = lib2.sync(v.id)
+    assert (r2.added, r2.updated, r2.removed, r2.unchanged) == ([], [], [], 2)
+
+
+def _downgrade_index_to_old_schema(idx_dir: Path) -> None:
+    db = lancedb.connect(str(idx_dir))
+    old_notes = [
+        {k: r[k] for k in ("vault_id", "path", "content_hash", "title")}
+        for r in db.open_table("notes").to_arrow().to_pylist()
+    ]
+    old_chunks = [
+        {
+            k: r[k]
+            for k in ("vault_id", "path", "title", "heading_path", "text", "ordinal", "vector")
+        }
+        for r in db.open_table("chunks").to_arrow().to_pylist()
+    ]
+    dim = len(old_chunks[0]["vector"])
+    db.drop_table("notes")
+    db.drop_table("chunks")
+    db.create_table(
+        "notes",
+        data=old_notes,
+        schema=pa.schema(
+            [
+                ("vault_id", pa.string()),
+                ("path", pa.string()),
+                ("content_hash", pa.string()),
+                ("title", pa.string()),
+            ]
+        ),
+    )
+    db.create_table(
+        "chunks",
+        data=old_chunks,
+        schema=pa.schema(
+            [
+                ("vault_id", pa.string()),
+                ("path", pa.string()),
+                ("title", pa.string()),
+                ("heading_path", pa.list_(pa.string())),
+                ("text", pa.string()),
+                ("ordinal", pa.int32()),
+                ("vector", pa.list_(pa.float32(), dim)),
+            ]
+        ),
+    )
+
+
+def test_old_schema_sync_unreadable_note_unblocks_filters_and_recovers(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    idx_dir = data / "index"
+    root = make_vault(
+        tmp_path / "V",
+        {
+            "Work/2026-04-05 Good.md": "---\ntags: [alpha]\n---\n# Good\nBasil likes warm soil.",
+            "Work/2026-04-10 Flaky.md": "---\ntags: [beta]\n---\n# Flaky\nTomatoes need full sun.",
+        },
+    )
+
+    lib = Library(data, Index(idx_dir, FakeEmbedder()))
+    v = lib.add_vault(root)
+    lib.sync(v.id)
+    _downgrade_index_to_old_schema(idx_dir)
+
+    idx = Index(idx_dir, FakeEmbedder())
+    lib2 = Library(data, idx)
+
+    real_read_bytes = Path.read_bytes
+
+    def fail_flaky(self):
+        if self.name == "2026-04-10 Flaky.md":
+            raise PermissionError("locked")
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", fail_flaky)
+    r1 = lib2.sync(v.id)
+    assert r1.updated == ["Work/2026-04-05 Good.md"]
+    assert [p for p, _ in r1.errors] == ["Work/2026-04-10 Flaky.md"]
+
+    # Filters are ready even though Flaky.md couldn't be read; folder/date filters find old Chunks
+    assert idx.filter_options({v.id})["ready"] is True
+    assert idx.note_hashes(v.id)["Work/2026-04-10 Flaky.md"] == ""
+    assert [
+        h.path
+        for h in idx.search("tomatoes", {v.id}, filters=Filters.build(folders=["Work"]))
+        if h.path == "Work/2026-04-10 Flaky.md"
+    ] == ["Work/2026-04-10 Flaky.md"]
+    assert [
+        h.path
+        for h in idx.search(
+            "tomatoes",
+            {v.id},
+            filters=Filters.build(date_from="2026-04-10", date_to="2026-04-10"),
+        )
+    ] == ["Work/2026-04-10 Flaky.md"]
+    assert idx.search("tomatoes", {v.id}, filters=Filters.build(tags=["beta"])) == []
+
+    # Once readable again, the next sync stores its real tags
+    monkeypatch.setattr(Path, "read_bytes", real_read_bytes)
+    r2 = lib2.sync(v.id)
+    assert r2.updated == ["Work/2026-04-10 Flaky.md"]
+    assert r2.unchanged == 1
+    assert r2.errors == []
+    assert [
+        h.path for h in idx.search("tomatoes", {v.id}, filters=Filters.build(tags=["beta"]))
+    ] == ["Work/2026-04-10 Flaky.md"]
+
+
+def test_old_schema_sync_llm_error_does_not_fill_path_metadata(tmp_path):
+    data = tmp_path / "data"
+    idx_dir = data / "index"
+    root = make_vault(
+        tmp_path / "V",
+        {
+            "Work/A.md": "---\ntags: [alpha]\n---\n# A\nFirst note body.",
+            "Work/B.md": "---\ntags: [beta]\n---\n# B\nSecond note body.",
+        },
+    )
+
+    lib = Library(data, Index(idx_dir, FakeEmbedder()))
+    v = lib.add_vault(root)
+    lib.sync(v.id)
+    _downgrade_index_to_old_schema(idx_dir)
+    # Edit B.md so it misses the embed cache and hits the embedder
+    (root / "Work/B.md").write_text("---\ntags: [beta]\n---\n# B\nChanged body.", encoding="utf-8")
+
+    class FailOnEmbed(FakeEmbedder):
+        def embed(self, texts):
+            raise LLMUnavailable("Ollama stopped")
+
+    idx = Index(idx_dir, FailOnEmbed())
+    lib2 = Library(data, idx)
+    r = lib2.sync(v.id)
+    assert r.updated == ["Work/A.md"]
+    assert [p for p, _ in r.errors] == ["Work/B.md"]
+    # Systemic LLM error must leave B.md unready rather than filling empty tags
+    assert idx.filter_options({v.id})["ready"] is False

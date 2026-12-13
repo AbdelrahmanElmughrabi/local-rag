@@ -62,8 +62,11 @@ def assert_shape(actual: Any, expected: Any, path: str = "$") -> None:
 
 def make_vault(root: Path, notes: int = 6) -> Path:
     (root / ".obsidian").mkdir(parents=True)
+    plants = root / "Plants"
+    plants.mkdir()
     for i in range(1, notes + 1):
-        (root / f"Note{i}.md").write_text(
+        (plants / f"Note{i}.md").write_text(
+            f"---\ntags: [garden]\ndate: 2026-06-0{i}\n---\n"
             f"# Note{i}\nTomatoes need full sun and deep watering (tip {i}).\n",
             encoding="utf-8",
         )
@@ -105,9 +108,10 @@ def call_contract(
     *,
     params: dict[str, str] | None = None,
     body_override: dict[str, Any] | None = None,
+    path_override: str | None = None,
 ) -> Any:
     spec = ROUTES[name]
-    url = spec["path"].format(**(params or {}))
+    url = path_override if path_override is not None else spec["path"].format(**(params or {}))
     kwargs: dict[str, Any] = {}
     if body_override is not None:
         kwargs["json"] = body_override
@@ -146,6 +150,8 @@ def test_all_rest_contracts(tmp_path: Path) -> None:
     run("list_vaults")
     run("update_vault", params={"vault_id": vid})
     run("search")
+    run("search_filtered")
+    run("filter_options", path_override=f"/api/filters?vault_id={vid}")
     run("sync_all")
     run("rebuild_index")
 
@@ -154,8 +160,11 @@ def test_all_rest_contracts(tmp_path: Path) -> None:
     run("list_conversations")
     run("rename_conversation", params={"conversation_id": cid})
     run("set_scope", params={"conversation_id": cid}, body_override={"scope": [vid]})
-    # Reset scope to null before asking so get_conversation matches scope=null
+    # Reset scope to null before set_filters / get_conversation (both expect scope=null)
     client.patch(f"/api/conversations/{cid}", json={"scope": None})
+    run("set_filters", params={"conversation_id": cid})
+    # Reset filters to null before asking so get_conversation matches filters=null
+    client.patch(f"/api/conversations/{cid}", json={"filters": None})
 
     ask_res = client.request(
         ASK_STREAM["method"],

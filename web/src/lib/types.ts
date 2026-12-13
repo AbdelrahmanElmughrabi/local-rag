@@ -30,10 +30,29 @@ export interface SyncReport {
   seconds: number;
 }
 
+export interface Filters {
+  tags: string[];
+  folders: string[];
+  date_from: string | null;
+  date_to: string | null;
+}
+
+export interface FilterOption {
+  name: string;
+  count: number;
+}
+
+export interface FilterOptions {
+  ready: boolean;
+  tags: FilterOption[];
+  folders: FilterOption[];
+}
+
 export interface Conversation {
   id: string;
   title: string;
   scope: string[] | null; // null = all Vaults
+  filters: Filters | null; // null = no filters
   created_at: string;
   updated_at: string;
 }
@@ -102,6 +121,8 @@ export type ErrorKind =
   | "model_not_found"
   | "invalid_model"
   | "index_needs_rebuild"
+  | "filters_not_ready"
+  | "invalid_filters"
   | "no_vaults"
   | "vault_error"
   | "folder_picker_unavailable"

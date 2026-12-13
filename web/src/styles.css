@@ -482,9 +482,16 @@ code {
   font-size: var(--fs-md);
   font-weight: 600;
   margin: 0;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.chat-header-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
 }
 .messages { flex: 1; overflow-y: auto; padding: var(--sp-5); display: flex; flex-direction: column; gap: 14px; }
 .messages > * { max-width: 780px; width: 100%; margin-left: auto; margin-right: auto; }
@@ -555,6 +562,7 @@ code {
 .label { color: var(--general); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
 .label.find { color: var(--accent); }
 .not-found { margin: 0; font-style: italic; color: var(--muted); }
+.filter-not-found { margin: var(--sp-1) 0 0; }
 .cite {
   display: inline-block;
   font-size: 11px;
@@ -624,6 +632,116 @@ code {
 .scope-menu input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 .scope-menu hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
 .scope-empty { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+
+/* filters */
+.pill-label {
+  max-width: 160px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-menu {
+  width: min(320px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.filter-search {
+  width: 100%;
+  padding: 5px var(--sp-2);
+  font-size: var(--fs-sm);
+}
+.filter-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.filter-list {
+  max-height: 132px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.filter-list label {
+  min-width: 0;
+}
+.filter-opt-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-opt-count {
+  font-size: var(--fs-xs);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.filter-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-1);
+}
+.filter-preset {
+  font-size: var(--fs-xs);
+}
+.filter-preset.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.filter-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+  padding: 0 var(--sp-1);
+}
+.scope-menu label.filter-date-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: normal;
+  cursor: default;
+}
+.scope-menu label.filter-date-field:hover { background: transparent; }
+.filter-date-field input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: var(--fs-xs);
+}
+.filter-error {
+  font-size: var(--fs-xs);
+  color: var(--danger);
+  padding: 0 var(--sp-1);
+}
+.filter-date-note {
+  margin: 0;
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.filter-state {
+  padding: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+.filter-not-ready {
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-sm);
+}
+.filter-not-ready p { margin: 0 0 var(--sp-2); }
+.filter-footer {
+  border-top: 1px solid var(--border);
+  padding-top: var(--sp-2);
+  display: flex;
+  justify-content: flex-end;
+}
 
 /* composer */
 .composer {
@@ -754,6 +872,10 @@ code {
 }
 @media (max-width: 640px) {
   .composer-hint { display: none; }
+  .chat-header { padding: 0 var(--sp-3); gap: var(--sp-2); }
+  .pill { padding: var(--sp-1) var(--sp-2); }
+  .pill-label { max-width: 96px; }
+  .filter-dates { grid-template-columns: 1fr; }
 }
 
 /* vaults */

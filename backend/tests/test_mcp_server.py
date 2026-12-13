@@ -179,7 +179,7 @@ def test_mcp_server_registers_only_read_only_tools_and_executes(tmp_path: Path):
     add_and_sync(tc, make_vault(tmp_path / "V"))
 
     tools = asyncio.run(server.list_tools())
-    assert {t.name for t in tools} == {"list_vaults", "search_notes", "ask"}
+    assert {t.name for t in tools} == {"list_vaults", "list_filters", "search_notes", "ask"}
     for tool in tools:
         assert tool.annotations is not None
         assert tool.annotations.read_only_hint is True
@@ -188,6 +188,10 @@ def test_mcp_server_registers_only_read_only_tools_and_executes(tmp_path: Path):
     vaults_res = asyncio.run(server.call_tool("list_vaults", {}))
     assert not vaults_res.is_error
     assert vaults_res.structured_content is not None
+
+    filters_res = asyncio.run(server.call_tool("list_filters", {}))
+    assert not filters_res.is_error
+    assert filters_res.structured_content is not None
 
     search_res = asyncio.run(server.call_tool("search_notes", {"query": "tomatoes"}))
     assert not search_res.is_error
@@ -201,8 +205,9 @@ def test_tool_parameters_are_described_for_clients(tmp_path: Path):
     _, _, server = make_env(tmp_path, [])
     tools = {t.name: t for t in asyncio.run(server.list_tools())}
     for name, params in {
-        "search_notes": ["query", "vault_id", "limit"],
-        "ask": ["question", "vault_id"],
+        "list_filters": ["vault_id"],
+        "search_notes": ["query", "vault_id", "limit", "tags", "folders", "date_from", "date_to"],
+        "ask": ["question", "vault_id", "tags", "folders", "date_from", "date_to"],
     }.items():
         props = tools[name].input_schema["properties"]
         for p in params:
@@ -226,3 +231,47 @@ def test_server_reports_package_version(tmp_path: Path):
 
     _, _, server = make_env(tmp_path, [])
     assert server.version == __version__
+
+
+def test_list_filters_and_filtered_search_and_ask(tmp_path: Path):
+    tc, rag, _ = make_env(tmp_path, ["Tomatoes need full sun [1]."])
+    root = tmp_path / "V"
+    (root / ".obsidian").mkdir(parents=True)
+    special = root / "Research & Notes"
+    special.mkdir()
+    (special / "Garden.md").write_text(
+        "---\ntags: [garden/veggies]\ndate: 2026-05-01\n---\n"
+        "# Garden\nTomatoes need full sun and deep watering.\n",
+        encoding="utf-8",
+    )
+    (root / "Other.md").write_text(
+        "---\ntags: [archive]\ndate: 2020-01-01\n---\n# Other\nTomatoes in 2020.\n",
+        encoding="utf-8",
+    )
+    v = add_and_sync(tc, root)
+
+    opts = rag.list_filters(vault_id=v["id"])
+    assert opts["ready"] is True
+    assert any(t["name"] == "garden/veggies" for t in opts["tags"])
+    assert any(f["name"] == "Research & Notes" for f in opts["folders"])
+
+    # Folder with spaces and '&' must be URL-encoded and reach the backend intact.
+    hits = rag.search_notes(
+        "tomatoes",
+        tags=["garden"],
+        folders=["Research & Notes"],
+        date_from="2026-01-01",
+        date_to="2026-12-31",
+    )
+    assert [h["path"] for h in hits] == ["Research & Notes/Garden.md"]
+
+    ans = rag.ask(
+        "How much sun?",
+        vault_id=v["id"],
+        tags=["garden"],
+        folders=["Research & Notes"],
+        date_from="2026-01-01",
+    )
+    assert ans["not_found"] is False
+    assert [c["path"] for c in ans["citations"]] == ["Research & Notes/Garden.md"]
+    assert tc.get("/api/conversations").json() == []

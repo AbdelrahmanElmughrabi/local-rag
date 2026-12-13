@@ -150,6 +150,7 @@
       "id": "c1",
       "title": "New conversation",
       "scope": null,
+      "filters": null,
       "created_at": "2026-01-01T00:00:00+00:00",
       "updated_at": "2026-01-01T00:00:00+00:00"
     }
@@ -163,6 +164,7 @@
         "id": "c1",
         "title": "New conversation",
         "scope": null,
+        "filters": null,
         "created_at": "2026-01-01T00:00:00+00:00",
         "updated_at": "2026-01-01T00:00:00+00:00"
       }
@@ -179,6 +181,7 @@
       "id": "c1",
       "title": "Garden notes",
       "scope": null,
+      "filters": null,
       "created_at": "2026-01-01T00:00:00+00:00",
       "updated_at": "2026-01-01T00:00:01+00:00"
     }
@@ -198,6 +201,41 @@
       "scope": [
         "v1"
       ],
+      "filters": null,
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "updated_at": "2026-01-01T00:00:02+00:00"
+    }
+  },
+  "set_filters": {
+    "method": "PATCH",
+    "path": "/api/conversations/{conversation_id}",
+    "status": 200,
+    "request": {
+      "filters": {
+        "tags": [
+          "garden"
+        ],
+        "folders": [
+          "Plants"
+        ],
+        "date_from": "2026-01-01",
+        "date_to": null
+      }
+    },
+    "response": {
+      "id": "c1",
+      "title": "Garden notes",
+      "scope": null,
+      "filters": {
+        "tags": [
+          "garden"
+        ],
+        "folders": [
+          "Plants"
+        ],
+        "date_from": "2026-01-01",
+        "date_to": null
+      },
       "created_at": "2026-01-01T00:00:00+00:00",
       "updated_at": "2026-01-01T00:00:02+00:00"
     }
@@ -210,6 +248,7 @@
       "id": "c1",
       "title": "How much sun?",
       "scope": null,
+      "filters": null,
       "created_at": "2026-01-01T00:00:00+00:00",
       "updated_at": "2026-01-01T00:00:03+00:00",
       "messages": [
@@ -299,5 +338,42 @@
         "score": 0.9
       }
     ]
+  },
+  "search_filtered": {
+    "method": "GET",
+    "path": "/api/search?q=Tomatoes&limit=8&tag=garden&folder=Plants&date_from=2026-01-01",
+    "status": 200,
+    "response": [
+      {
+        "vault_id": "v1",
+        "path": "Note1.md",
+        "title": "Note1",
+        "heading_path": [
+          "Note1"
+        ],
+        "text": "Tomatoes need full sun and deep watering (tip 1).",
+        "score": 0.9
+      }
+    ]
+  },
+  "filter_options": {
+    "method": "GET",
+    "path": "/api/filters?vault_id=v1",
+    "status": 200,
+    "response": {
+      "ready": true,
+      "tags": [
+        {
+          "name": "garden",
+          "count": 6
+        }
+      ],
+      "folders": [
+        {
+          "name": "Plants",
+          "count": 6
+        }
+      ]
+    }
   }
 }

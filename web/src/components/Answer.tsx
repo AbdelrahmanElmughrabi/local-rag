@@ -15,6 +15,8 @@ interface Props {
   streaming?: boolean;
   error?: { kind: string; message: string } | null;
   onOpenVaults?: () => void;
+  filterSummary?: string;
+  onClearFilters?: () => void;
 }
 
 function hrefFor(c: Citation, vaultById: Map<string, Vault>): string | undefined {
@@ -22,7 +24,18 @@ function hrefFor(c: Citation, vaultById: Map<string, Vault>): string | undefined
   return v ? obsidianUrl(v.path, c.path, c.heading_path, c.title) : undefined;
 }
 
-export function Answer({ text, mode, citations, notFound, vaultById, streaming, error, onOpenVaults }: Props) {
+export function Answer({
+  text,
+  mode,
+  citations,
+  notFound,
+  vaultById,
+  streaming,
+  error,
+  onOpenVaults,
+  filterSummary,
+  onClearFilters,
+}: Props) {
   const thinking = streaming && !text && !notFound && !error;
   const byNumber = new Map(citations.map((c) => [c.number, c]));
 
@@ -50,7 +63,19 @@ export function Answer({ text, mode, citations, notFound, vaultById, streaming, 
       {mode === "general" && <div className="label">General — not from your notes</div>}
       {mode === "find" && <div className="label find">Find notes</div>}
       {notFound ? (
-        <p className="not-found">I couldn't find this in your notes.</p>
+        <>
+          <p className="not-found">I couldn't find this in your notes.</p>
+          {filterSummary && mode !== "general" && (
+            <p className="muted small filter-not-found">
+              Filters are on: {filterSummary}.{" "}
+              {onClearFilters && (
+                <button type="button" className="link" onClick={onClearFilters}>
+                  Clear filters
+                </button>
+              )}
+            </p>
+          )}
+        </>
       ) : (
         <div className="answer-text">
           {text && (
@@ -65,8 +90,8 @@ export function Answer({ text, mode, citations, notFound, vaultById, streaming, 
       {error && error.kind !== "stopped" && (
         <>
           <ErrorNote message={error.message} />
-          {error.kind === "no_vaults" && onOpenVaults && (
-            <button className="link" onClick={onOpenVaults}>
+          {(error.kind === "no_vaults" || error.kind === "filters_not_ready") && onOpenVaults && (
+            <button type="button" className="link" onClick={onOpenVaults}>
               Open Vaults
             </button>
           )}

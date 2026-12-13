@@ -1,6 +1,9 @@
+import lancedb
+import pyarrow as pa
 import pytest
 
 from localrag.embed_cache import EmbedCache, text_hash
+from localrag.filters import Filters, FiltersNotReady
 from localrag.index import Index, IndexNeedsRebuild, _embed_text
 from localrag.llm import LLMError, LLMUnavailable
 from localrag.llm.fake import FakeEmbedder
@@ -22,8 +25,8 @@ def index(tmp_path):
     return Index(tmp_path / "idx", FakeEmbedder())
 
 
-def put(index, vault, path, text, h="h1"):
-    index.put_note(vault, path, h, parse_note(text, path))
+def put(index, vault, path, text, h="h1", date=None):
+    index.put_note(vault, path, h, parse_note(text, path), date=date)
 
 
 def test_search_finds_relevant_chunk_with_context(index):
@@ -319,3 +322,351 @@ def test_model_change_after_reset_prunes_old_model_rows(tmp_path):
     taxes_parsed = parse_note(TAXES, "Taxes.md")
     taxes_hashes = [text_hash(_embed_text(taxes_parsed.title, c)) for c in taxes_parsed.chunks]
     assert len(cache.get_many("model-b", taxes_hashes)) == 1
+
+
+# --- filters and metadata ----------------------------------------------------
+
+
+def test_filter_nested_tags_and_folders(index):
+    put(
+        index, "v1", "A/B/Deep.md", "---\ntags: [project/ai]\n---\n# Deep\nTomatoes in deep folder."
+    )
+    put(index, "v1", "Proj/One.md", "---\ntags: [project]\n---\n# One\nTomatoes in Proj.")
+    put(index, "v1", "Projects/Two.md", "---\ntags: [other]\n---\n# Two\nTomatoes in Projects.")
+    put(index, "v1", "Root.md", "# Root\nTomatoes at the vault root.")
+
+    # Nested tag matches parent and exact tag, not leaf alone
+    assert {
+        h.path for h in index.search("tomatoes", {"v1"}, filters=Filters.build(tags=["project"]))
+    } == {"A/B/Deep.md", "Proj/One.md"}
+    assert {
+        h.path for h in index.search("tomatoes", {"v1"}, filters=Filters.build(tags=["project/ai"]))
+    } == {"A/B/Deep.md"}
+    assert index.search("tomatoes", {"v1"}, filters=Filters.build(tags=["ai"])) == []
+
+    # Nested folder matches parent and exact folder; "Proj" must not match "Projects"
+    assert {
+        h.path for h in index.search("tomatoes", {"v1"}, filters=Filters.build(folders=["A"]))
+    } == {"A/B/Deep.md"}
+    assert {
+        h.path for h in index.search("tomatoes", {"v1"}, filters=Filters.build(folders=["A/B"]))
+    } == {"A/B/Deep.md"}
+    assert {
+        h.path for h in index.search("tomatoes", {"v1"}, filters=Filters.build(folders=["Proj"]))
+    } == {"Proj/One.md"}
+
+
+def test_filter_apostrophe_in_names(index):
+    put(
+        index,
+        "v1",
+        "O'Brien's/Sub/Note.md",
+        '---\ntags: ["o\'reilly/books"]\n---\n# Note\nTomatoes and basil.',
+    )
+    put(index, "v1", "Other/Note.md", "---\ntags: [garden]\n---\n# Other\nTomatoes and basil.")
+
+    by_folder = index.search("tomatoes", {"v1"}, filters=Filters.build(folders=["O'Brien's"]))
+    assert [h.path for h in by_folder] == ["O'Brien's/Sub/Note.md"]
+
+    by_tag = index.search("tomatoes", {"v1"}, filters=Filters.build(tags=["o'reilly"]))
+    assert [h.path for h in by_tag] == ["O'Brien's/Sub/Note.md"]
+
+
+def test_filter_tags_folder_date_combined_and_widening(index):
+    put(
+        index,
+        "v1",
+        "Work/A.md",
+        "---\ntags: [alpha]\n---\n# A\nTomatoes note A.",
+        date="2026-03-01",
+    )
+    put(
+        index, "v1", "Work/B.md", "---\ntags: [beta]\n---\n# B\nTomatoes note B.", date="2026-03-15"
+    )
+    put(
+        index,
+        "v1",
+        "Home/C.md",
+        "---\ntags: [alpha]\n---\n# C\nTomatoes note C.",
+        date="2026-03-15",
+    )
+    put(
+        index,
+        "v1",
+        "Work/D.md",
+        "---\ntags: [alpha]\n---\n# D\nTomatoes note D.",
+        date="2026-04-01",
+    )
+    put(index, "v1", "Work/NoDate.md", "---\ntags: [alpha]\n---\n# N\nTomatoes undated.", date=None)
+
+    # tags AND folder AND date together
+    f = Filters.build(
+        tags=["alpha"], folders=["Work"], date_from="2026-03-01", date_to="2026-03-31"
+    )
+    assert [h.path for h in index.search("tomatoes", {"v1"}, filters=f)] == ["Work/A.md"]
+
+    # Several tags widen (OR)
+    wide = Filters.build(tags=["alpha", "beta"], folders=["Work"])
+    assert {h.path for h in index.search("tomatoes", {"v1"}, filters=wide)} == {
+        "Work/A.md",
+        "Work/B.md",
+        "Work/D.md",
+        "Work/NoDate.md",
+    }
+
+    # Date bounds are inclusive and NULL date never matches
+    exact = Filters.build(date_from="2026-03-15", date_to="2026-03-15")
+    assert {h.path for h in index.search("tomatoes", {"v1"}, filters=exact)} == {
+        "Work/B.md",
+        "Home/C.md",
+    }
+    after = Filters.build(date_from="2026-01-01")
+    assert "Work/NoDate.md" not in {h.path for h in index.search("tomatoes", {"v1"}, filters=after)}
+
+    # Inactive filters match everything including undated notes
+    all_hits = index.search("tomatoes", {"v1"}, filters=Filters())
+    assert "Work/NoDate.md" in {h.path for h in all_hits}
+
+
+def test_filter_and_scope_never_leak_other_vault(index):
+    put(
+        index, "v1", "Work/A.md", "---\ntags: [alpha]\n---\n# A\nTomatoes in v1.", date="2026-03-10"
+    )
+    put(
+        index, "v2", "Work/B.md", "---\ntags: [alpha]\n---\n# B\nTomatoes in v2.", date="2026-03-10"
+    )
+    f = Filters.build(tags=["alpha"], folders=["Work"], date_from="2026-03-01")
+    hits = index.search("tomatoes", {"v1"}, filters=f)
+    assert [(h.vault_id, h.path) for h in hits] == [("v1", "Work/A.md")]
+
+
+def test_filter_respects_per_note_cap(index):
+    put(index, "v1", "Work/Solar.md", "---\ntags: [energy]\n---\n" + SOLAR, date="2026-03-10")
+    put(index, "v1", "Work/Pump.md", "---\ntags: [energy]\n---\n" + PUMP, date="2026-03-10")
+    put(index, "v1", "Other/Noise.md", "---\ntags: [other]\n---\n" + PUMP, date="2026-03-10")
+    f = Filters.build(tags=["energy"], folders=["Work"])
+    hits = index.search("solar panel battery pump", {"v1"}, limit=4, per_note=2, filters=f)
+    paths = [h.path for h in hits]
+    assert len(paths) == 4
+    assert "Work/Pump.md" in paths
+    assert "Other/Noise.md" not in paths
+    assert paths.count("Work/Solar.md") == 3
+
+
+def test_edited_tags_replace_old_ones(index):
+    put(index, "v1", "Note.md", "---\ntags: [oldtag]\n---\n# Note\nTomatoes here.", h="v1")
+    assert [
+        h.path for h in index.search("tomatoes", {"v1"}, filters=Filters.build(tags=["oldtag"]))
+    ] == ["Note.md"]
+
+    put(index, "v1", "Note.md", "---\ntags: [newtag]\n---\n# Note\nTomatoes here.", h="v2")
+    assert index.search("tomatoes", {"v1"}, filters=Filters.build(tags=["oldtag"])) == []
+    assert [
+        h.path for h in index.search("tomatoes", {"v1"}, filters=Filters.build(tags=["newtag"]))
+    ] == ["Note.md"]
+
+
+def test_keyword_search_returns_filtered_hits_directly(index):
+    put(
+        index,
+        "v1",
+        "Work/A.md",
+        "---\ntags: [ops/net]\n---\n# A\nThe router admin code is ZX-9941.",
+        date="2026-05-01",
+    )
+    put(
+        index,
+        "v1",
+        "Home/B.md",
+        "---\ntags: [personal]\n---\n# B\nThe router admin code is ZX-9941.",
+        date="2026-05-01",
+    )
+    # Call _keyword_search directly to prove FTS prefiltering works rather than swallowing errors
+    where = (
+        "vault_id IN ('v1') AND array_has_any(tags, ['ops']) "
+        "AND array_has_any(folders, ['Work']) AND date >= '2026-05-01' AND date <= '2026-05-01'"
+    )
+    with index._write_lock:
+        chunks = index._chunks()
+        kw_rows = index._keyword_search(chunks, "ZX-9941", where, 10)
+    assert [r["path"] for r in kw_rows] == ["Work/A.md"]
+
+
+def test_filter_options_counts_sorting_and_scope(index):
+    # Empty index / empty scope
+    assert index.filter_options(set()) == {"ready": True, "tags": [], "folders": []}
+    assert index.filter_options({"v1"}) == {"ready": True, "tags": [], "folders": []}
+
+    # Multi-chunk note counts once per Note, not per Chunk
+    put(index, "v1", "Work/Sub/Garden.md", "---\ntags: [project/ai, zeta]\n---\n" + GARDEN)
+    put(index, "v1", "Work/Alpha.md", "---\ntags: [project/ml, alpha]\n---\n# Alpha\nText.")
+    put(index, "v1", "Root.md", "---\ntags: [alpha]\n---\n# Root\nText.")
+    put(index, "v2", "Other/X.md", "---\ntags: [v2only]\n---\n# X\nText.")
+
+    opts = index.filter_options({"v1"})
+    assert opts["ready"] is True
+    # Tags: count desc, then name asc
+    assert opts["tags"] == [
+        {"name": "alpha", "count": 2},
+        {"name": "project", "count": 2},
+        {"name": "project/ai", "count": 1},
+        {"name": "project/ml", "count": 1},
+        {"name": "zeta", "count": 1},
+    ]
+    # Folders: sorted by name
+    assert opts["folders"] == [
+        {"name": "Work", "count": 2},
+        {"name": "Work/Sub", "count": 1},
+    ]
+
+
+def test_old_schema_index_migrates_in_place_and_guards_filters(tmp_path):
+    idx_dir = tmp_path / "idx"
+    idx_dir.mkdir(parents=True)
+    embedder = CountingEmbedder()
+    vec = embedder._inner.embed(["Garden\n\nTomatoes need full sun."])[0]
+
+    # Build old-schema tables directly (no tags, folders, date columns)
+    db = lancedb.connect(str(idx_dir))
+    db.create_table(
+        "notes",
+        data=[{"vault_id": "v1", "path": "Garden.md", "content_hash": "h1", "title": "Garden"}],
+        schema=pa.schema(
+            [
+                ("vault_id", pa.string()),
+                ("path", pa.string()),
+                ("content_hash", pa.string()),
+                ("title", pa.string()),
+            ]
+        ),
+    )
+    db.create_table(
+        "chunks",
+        data=[
+            {
+                "vault_id": "v1",
+                "path": "Garden.md",
+                "title": "Garden",
+                "heading_path": [],
+                "text": "Tomatoes need full sun.",
+                "ordinal": 0,
+                "vector": vec,
+            }
+        ],
+        schema=pa.schema(
+            [
+                ("vault_id", pa.string()),
+                ("path", pa.string()),
+                ("title", pa.string()),
+                ("heading_path", pa.list_(pa.string())),
+                ("text", pa.string()),
+                ("ordinal", pa.int32()),
+                ("vector", pa.list_(pa.float32(), len(vec))),
+            ]
+        ),
+    )
+
+    idx = Index(idx_dir, embedder)
+    # Unfiltered search works right away
+    hits = idx.search("tomatoes", {"v1"})
+    assert [h.path for h in hits] == ["Garden.md"]
+
+    # note_hashes reports "" for NULL-metadata rows
+    assert idx.note_hashes("v1") == {"Garden.md": ""}
+
+    # filter_options reports ready=False for v1, ready=True for empty vault v2
+    assert idx.filter_options({"v1"})["ready"] is False
+    assert idx.filter_options({"v2"}) == {"ready": True, "tags": [], "folders": []}
+
+    # Filtered search raises FiltersNotReady BEFORE embedding the question
+    embedder.calls.clear()
+    with pytest.raises(FiltersNotReady, match="sync"):
+        idx.search("tomatoes", {"v1"}, filters=Filters.build(tags=["garden"]))
+    assert embedder.total_embedded == 0
+
+
+def test_set_path_metadata_updates_old_schema_rows(tmp_path):
+    idx_dir = tmp_path / "idx"
+    idx_dir.mkdir(parents=True)
+    embedder = FakeEmbedder()
+    vec = embedder.embed(["Garden\n\nTomatoes need full sun."])[0]
+
+    db = lancedb.connect(str(idx_dir))
+    db.create_table(
+        "notes",
+        data=[
+            {
+                "vault_id": "v1",
+                "path": "Work/Sub/Garden.md",
+                "content_hash": "h1",
+                "title": "Garden",
+            },
+            {
+                "vault_id": "v1",
+                "path": "Work/Empty.md",
+                "content_hash": "h2",
+                "title": "Empty",
+            },
+        ],
+        schema=pa.schema(
+            [
+                ("vault_id", pa.string()),
+                ("path", pa.string()),
+                ("content_hash", pa.string()),
+                ("title", pa.string()),
+            ]
+        ),
+    )
+    db.create_table(
+        "chunks",
+        data=[
+            {
+                "vault_id": "v1",
+                "path": "Work/Sub/Garden.md",
+                "title": "Garden",
+                "heading_path": [],
+                "text": "Tomatoes need full sun.",
+                "ordinal": 0,
+                "vector": vec,
+            }
+        ],
+        schema=pa.schema(
+            [
+                ("vault_id", pa.string()),
+                ("path", pa.string()),
+                ("title", pa.string()),
+                ("heading_path", pa.list_(pa.string())),
+                ("text", pa.string()),
+                ("ordinal", pa.int32()),
+                ("vector", pa.list_(pa.float32(), len(vec))),
+            ]
+        ),
+    )
+
+    idx = Index(idx_dir, embedder)
+    idx.set_path_metadata("v1", "Work/Sub/Garden.md", date="2026-04-01")
+    idx.set_path_metadata("v1", "Work/Empty.md", date=None)
+
+    assert idx.note_hashes("v1") == {"Work/Sub/Garden.md": "", "Work/Empty.md": ""}
+    opts = idx.filter_options({"v1"})
+    assert opts == {
+        "ready": True,
+        "tags": [],
+        "folders": [
+            {"name": "Work", "count": 2},
+            {"name": "Work/Sub", "count": 1},
+        ],
+    }
+
+    assert [
+        h.path for h in idx.search("tomatoes", {"v1"}, filters=Filters.build(folders=["Work"]))
+    ] == ["Work/Sub/Garden.md"]
+    assert [
+        h.path
+        for h in idx.search(
+            "tomatoes",
+            {"v1"},
+            filters=Filters.build(date_from="2026-04-01", date_to="2026-04-01"),
+        )
+    ] == ["Work/Sub/Garden.md"]
+    assert idx.search("tomatoes", {"v1"}, filters=Filters.build(tags=["garden"])) == []

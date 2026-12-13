@@ -1,8 +1,9 @@
+from datetime import date, datetime
 from textwrap import dedent
 
 import pytest
 
-from localrag.notes import MAX_CHARS, parse_note
+from localrag.notes import MAX_CHARS, note_date, parse_note
 
 
 def md(s: str) -> str:
@@ -212,3 +213,72 @@ def test_percent_signs_inside_code_are_not_comments():
     assert "hidden comment" not in body and "multi-line" not in body
     assert "Visible  end." in body or "Visible end." in body
     assert "After." in body
+
+
+# --- note_date ---------------------------------------------------------------
+
+
+def test_note_date_precedence():
+    ts = datetime(2026, 1, 10, 12, 0).timestamp()
+    # frontmatter date wins over created, filename, and modified
+    assert (
+        note_date({"date": "2026-04-01", "created": "2026-03-01"}, "2026-02-01 Note.md", ts)
+        == "2026-04-01"
+    )
+    # created wins over filename and modified
+    assert note_date({"created": "2026-03-01"}, "2026-02-01 Note.md", ts) == "2026-03-01"
+    # filename date at start wins over modified
+    assert note_date({}, "Journal/2026-02-01 Standup.md", ts) == "2026-02-01"
+    assert note_date({}, "2026-02-05.md", ts) == "2026-02-05"
+    # date not at start of filename falls through to modified
+    assert note_date({}, "Standup 2026-02-01.md", ts) == "2026-01-10"
+    # nothing usable and no modified -> None
+    assert note_date({}, "Plain.md", None) is None
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (date(2026, 5, 9), "2026-05-09"),
+        (datetime(2026, 5, 9, 14, 30, 0), "2026-05-09"),
+        ("2026-12-01", "2026-12-01"),
+        ("2026-12-01T10:00", "2026-12-01"),
+        ("2026-12-01T10:00:00Z", "2026-12-01"),
+        ("[[2026-12-01]]", "2026-12-01"),
+        ('"2026-12-01"', "2026-12-01"),
+        ("'2026-12-01'", "2026-12-01"),
+        ('"[[2026-12-01]]"', "2026-12-01"),
+    ],
+)
+def test_note_date_yaml_and_string_formats(value, expected):
+    assert note_date({"date": value}, "Note.md", None) == expected
+
+
+def test_note_date_case_insensitive_keys():
+    assert note_date({"Date": "2026-06-01"}, "Note.md", None) == "2026-06-01"
+    assert note_date({"Created": "2026-06-02"}, "Note.md", None) == "2026-06-02"
+    assert (
+        note_date({"DATE": "2026-06-03", "CREATED": "2026-06-04"}, "Note.md", None) == "2026-06-03"
+    )
+
+
+def test_note_date_falls_through_on_bad_or_impossible_values():
+    ts = datetime(2026, 1, 15, 9, 0).timestamp()
+    assert note_date({"date": "2026-02-30", "created": "2026-03-10"}, "Note.md", ts) == "2026-03-10"
+    assert note_date({"date": "not a date"}, "2026-04-20.md", ts) == "2026-04-20"
+    assert note_date({"date": 20260101, "created": ["bad"]}, "2026-02-31.md", ts) == "2026-01-15"
+    assert note_date({"date": "2026-12-0199"}, "Note.md", None) is None
+
+
+@pytest.mark.parametrize(
+    "fm,path,modified",
+    [
+        ({}, "Note.md", float("nan")),
+        ({}, "Note.md", float("inf")),
+        ({}, "Note.md", 1e20),
+        ({123: "2026-01-01"}, "Note.md", None),
+        ({"date": None}, "2026-13-45.md", None),
+    ],
+)
+def test_note_date_never_raises(fm, path, modified):
+    assert note_date(fm, path, modified) is None

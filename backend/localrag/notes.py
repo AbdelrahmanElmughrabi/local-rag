@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -29,6 +30,8 @@ _TAG = re.compile(r"(?<![\w/#&])#([\w\-/]*[A-Za-z_\-/][\w\-/]*)")
 _INLINE_CODE = re.compile(r"`[^`]*`")
 _BLANKS = re.compile(r"\n{3,}")
 _HRULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+_DATE_START = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:$|[T \t])")
+_NAME_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:$|[^0-9])")
 
 
 @dataclass(frozen=True)
@@ -56,6 +59,52 @@ def parse_note(text: str, path: str) -> ParsedNote:
         plain = _normalize(text)
         pieces = split_long(plain.strip()) if plain.strip() else []
         return ParsedNote(title=stem, chunks=[Chunk([], p, i) for i, p in enumerate(pieces)])
+
+
+def note_date(frontmatter: dict[str, Any], path: str, modified: float | None) -> str | None:
+    """Best-guess calendar day (YYYY-MM-DD) for a Note. Pure; never raises."""
+    try:
+        if isinstance(frontmatter, dict):
+            for key in ("date", "created"):
+                for k, v in frontmatter.items():
+                    if isinstance(k, str) and k.lower() == key:
+                        parsed = _parse_date(v)
+                        if parsed:
+                            return parsed
+        stem = PurePosixPath(str(path).replace("\\", "/")).stem
+        m = _NAME_DATE.match(stem)
+        if m:
+            try:
+                return date.fromisoformat(m.group(1)).isoformat()
+            except ValueError:
+                pass
+        if isinstance(modified, (int, float)) and not isinstance(modified, bool):
+            try:
+                return datetime.fromtimestamp(modified).date().isoformat()
+            except (OSError, OverflowError, ValueError):
+                pass
+    except Exception:  # pragma: no cover - defensive safety net
+        return None
+    return None
+
+
+def _parse_date(value: Any) -> str | None:
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if not isinstance(value, str):
+        return None
+    text = value.strip().strip("\"'").strip()
+    if text.startswith("[[") and text.endswith("]]"):
+        text = text[2:-2].split("|", 1)[0].strip()
+    m = _DATE_START.match(text)
+    if not m:
+        return None
+    try:
+        return date.fromisoformat(m.group(1)).isoformat()
+    except ValueError:
+        return None
 
 
 # --- pipeline ----------------------------------------------------------------

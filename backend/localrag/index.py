@@ -10,20 +10,28 @@ from __future__ import annotations
 import json
 import math
 import threading
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import lancedb
 import pyarrow as pa
 from lancedb.index import FTS
 
 from localrag.embed_cache import EmbedCache, text_hash
+from localrag.filters import Filters, FiltersNotReady, with_parents
 from localrag.llm import Embedder
 from localrag.notes import Chunk, ParsedNote
 
 RRF_K = 60  # standard reciprocal-rank-fusion constant
 CANDIDATES_PER_METHOD = 3  # fetch limit * this from each method before fusing
+
+_META_FIELDS = [
+    pa.field("tags", pa.list_(pa.string())),
+    pa.field("folders", pa.list_(pa.string())),
+    pa.field("date", pa.string()),
+]
 
 NOTES_SCHEMA = pa.schema(
     [
@@ -31,6 +39,7 @@ NOTES_SCHEMA = pa.schema(
         ("path", pa.string()),
         ("content_hash", pa.string()),
         ("title", pa.string()),
+        *_META_FIELDS,
     ]
 )
 
@@ -52,6 +61,35 @@ class Hit:
 def _q(value: str) -> str:
     """Quote a string literal for a LanceDB filter."""
     return "'" + value.replace("'", "''") + "'"
+
+
+def _expand_tags(tags: Iterable[str]) -> list[str]:
+    out: set[str] = set()
+    for tag in tags:
+        clean = tag.strip().lstrip("#").strip("/").lower()
+        if clean:
+            out.update(with_parents(clean))
+    return sorted(out)
+
+
+def _expand_folders(path: str) -> list[str]:
+    parent = PurePosixPath(path.replace("\\", "/")).parent.as_posix().strip("/")
+    return [] if parent in ("", ".") else with_parents(parent)
+
+
+def _filter_clauses(filters: Filters) -> list[str]:
+    clauses: list[str] = []
+    if filters.tags:
+        vals = ", ".join(_q(t) for t in filters.tags)
+        clauses.append(f"array_has_any(tags, [{vals}])")
+    if filters.folders:
+        vals = ", ".join(_q(f) for f in filters.folders)
+        clauses.append(f"array_has_any(folders, [{vals}])")
+    if filters.date_from:
+        clauses.append(f"date >= {_q(filters.date_from)}")
+    if filters.date_to:
+        clauses.append(f"date <= {_q(filters.date_to)}")
+    return clauses
 
 
 def _embed_text(title: str, chunk: Chunk) -> str:
@@ -94,6 +132,7 @@ class Index:
         meta = json.loads(self._meta_path.read_text("utf-8")) if self._meta_path.exists() else {}
         self._built_with: str | None = meta.get("embed_model")
         self._fts_ready = False
+        self._migrated: set[str] = set()
         self._generation = 0
         # Serialises LanceDB table access (writes, reset, reads); slow embed() runs outside it.
         self._write_lock = threading.RLock()
@@ -116,6 +155,7 @@ class Index:
         self._meta_path.unlink(missing_ok=True)
         self._built_with = None
         self._fts_ready = False
+        self._migrated.clear()
         self._generation += 1
 
     def check_model(self) -> None:
@@ -137,14 +177,26 @@ class Index:
     def _exists(self, name: str) -> bool:
         return self._db.table_exists([name])  # this LanceDB API takes a namespace path
 
+    def _ensure_meta_columns(self, name: str, table):
+        """Add tags/folders/date columns once to tables created by an older version."""
+        if name in self._migrated:
+            return table
+        existing = set(table.schema.names)
+        missing = [f for f in _META_FIELDS if f.name not in existing]
+        if missing:
+            table.add_columns(missing)
+        self._migrated.add(name)
+        return table
+
     def _notes(self):
         if self._exists("notes"):
-            return self._db.open_table("notes")
+            return self._ensure_meta_columns("notes", self._db.open_table("notes"))
+        self._migrated.add("notes")
         return self._db.create_table("notes", schema=NOTES_SCHEMA)
 
     def _chunks(self, dim: int | None = None):
         if self._exists("chunks"):
-            return self._db.open_table("chunks")
+            return self._ensure_meta_columns("chunks", self._db.open_table("chunks"))
         if dim is None:
             return None
         schema = pa.schema(
@@ -156,13 +208,22 @@ class Index:
                 ("text", pa.string()),
                 ("ordinal", pa.int32()),
                 ("vector", pa.list_(pa.float32(), dim)),
+                *_META_FIELDS,
             ]
         )
+        self._migrated.add("chunks")
         return self._db.create_table("chunks", schema=schema)
 
     # --- writes ----------------------------------------------------------------
 
-    def put_note(self, vault_id: str, path: str, content_hash: str, parsed: ParsedNote) -> None:
+    def put_note(
+        self,
+        vault_id: str,
+        path: str,
+        content_hash: str,
+        parsed: ParsedNote,
+        date: str | None = None,
+    ) -> None:
         """Replace everything stored for this Note. Embeds first, so a failing embedder
         leaves the previous version untouched."""
         self.check_model()
@@ -170,7 +231,7 @@ class Index:
         vectors = self._embed_chunks(texts) if texts else []
 
         with self._write_lock:
-            self._write_note(vault_id, path, content_hash, parsed, vectors)
+            self._write_note(vault_id, path, content_hash, parsed, vectors, date)
 
     def _embed_chunks(self, texts: list[str]) -> list[list[float]]:
         model = self._embedder.name
@@ -194,8 +255,10 @@ class Index:
 
         return [cached[h] for h in hashes]
 
-    def _write_note(self, vault_id, path, content_hash, parsed, vectors) -> None:
+    def _write_note(self, vault_id, path, content_hash, parsed, vectors, date) -> None:
         key = f"vault_id = {_q(vault_id)} AND path = {_q(path)}"
+        tags = _expand_tags(parsed.tags)
+        folders = _expand_folders(path)
         notes = self._notes()
         notes.delete(key)  # note row last in, first out: a crash mid-way means "re-sync me"
         chunks = self._chunks(len(vectors[0]) if vectors else None)
@@ -212,6 +275,9 @@ class Index:
                         "text": c.text,
                         "ordinal": c.ordinal,
                         "vector": v,
+                        "tags": tags,
+                        "folders": folders,
+                        "date": date,
                     }
                     for c, v in zip(parsed.chunks, vectors, strict=True)
                 ]
@@ -223,6 +289,9 @@ class Index:
                     "path": path,
                     "content_hash": content_hash,
                     "title": parsed.title,
+                    "tags": tags,
+                    "folders": folders,
+                    "date": date,
                 }
             ]
         )
@@ -235,6 +304,36 @@ class Index:
             for name in ("notes", "chunks"):
                 if self._exists(name):
                     self._db.open_table(name).optimize()
+
+    def set_path_metadata(self, vault_id: str, path: str, date: str | None = None) -> None:
+        """Store path-derived metadata (folders, date, empty tags) for an unreadable Note.
+
+        Leaves content_hash as "" in `notes` so every later sync tries the file again.
+        """
+        self.check_model()
+        key = f"vault_id = {_q(vault_id)} AND path = {_q(path)}"
+        folders = _expand_folders(path)
+        with self._write_lock:
+            chunks = self._chunks()
+            if chunks is not None:
+                self._rewrite_meta(chunks, key, {"tags": [], "folders": folders, "date": date})
+            self._rewrite_meta(
+                self._notes(),
+                key,
+                {"tags": [], "folders": folders, "date": date, "content_hash": ""},
+            )
+
+    @staticmethod
+    def _rewrite_meta(table, where: str, patch: dict) -> None:
+        """Update metadata columns by rewriting matching rows (handles empty list columns)."""
+        n = table.count_rows(where)
+        if not n:
+            return
+        rows = table.search().where(where).limit(n).to_list()
+        for row in rows:
+            row.update(patch)
+        table.delete(where)
+        table.add(rows)
 
     def remove_note(self, vault_id: str, path: str) -> None:
         self._delete(f"vault_id = {_q(vault_id)} AND path = {_q(path)}")
@@ -266,14 +365,51 @@ class Index:
             rows = (
                 notes.search()
                 .where(f"vault_id = {_q(vault_id)}")
-                .select(["path", "content_hash"])
+                .select(["path", "content_hash", "tags"])
                 .limit(n)
                 .to_list()
             )
-            return {r["path"]: r["content_hash"] for r in rows}
+            return {r["path"]: "" if r["tags"] is None else r["content_hash"] for r in rows}
+
+    def filter_options(self, scope: set[str]) -> dict:
+        """Available tags and folders in `scope`, counted per Note."""
+        if not scope:
+            return {"ready": True, "tags": [], "folders": []}
+        with self._write_lock:
+            if not self._exists("notes"):
+                return {"ready": True, "tags": [], "folders": []}
+            notes = self._notes()
+            n = notes.count_rows()
+            if not n:
+                return {"ready": True, "tags": [], "folders": []}
+            scope_where = f"vault_id IN ({', '.join(_q(v) for v in sorted(scope))})"
+            rows = notes.search().where(scope_where).select(["tags", "folders"]).limit(n).to_list()
+        ready = True
+        tag_counts: Counter[str] = Counter()
+        folder_counts: Counter[str] = Counter()
+        for r in rows:
+            if r["tags"] is None or r["folders"] is None:
+                ready = False
+                continue
+            tag_counts.update(set(r["tags"]))
+            folder_counts.update(set(r["folders"]))
+        tags = [
+            {"name": name, "count": count}
+            for name, count in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        folders = [
+            {"name": name, "count": count}
+            for name, count in sorted(folder_counts.items(), key=lambda kv: kv[0])
+        ]
+        return {"ready": ready, "tags": tags, "folders": folders}
 
     def search(
-        self, text: str, scope: set[str], limit: int = 8, per_note: int | None = None
+        self,
+        text: str,
+        scope: set[str],
+        limit: int = 8,
+        per_note: int | None = None,
+        filters: Filters | None = None,
     ) -> list[Hit]:
         """Best `limit` Chunks for `text` within `scope`, ranked by RRF of vector + keyword.
 
@@ -284,12 +420,23 @@ class Index:
         self.check_model()
         if not scope:
             return []
+        scope_where = f"vault_id IN ({', '.join(_q(v) for v in sorted(scope))})"
+        active = filters if filters and filters.active else None
         with self._write_lock:
             gen = self._generation
+            if active:
+                unready = self._notes().count_rows(f"{scope_where} AND tags IS NULL")
+                if unready:
+                    noun = "note" if unready == 1 else "notes"
+                    verb = "hasn't" if unready == 1 else "haven't"
+                    raise FiltersNotReady(
+                        f"Filters need a sync first: {unready} {noun} {verb} been read for "
+                        "tags and dates yet. Sync your vaults and try again."
+                    )
             chunks = self._chunks()
             if chunks is None or not chunks.count_rows():
                 return []
-        where = f"vault_id IN ({', '.join(_q(v) for v in sorted(scope))})"
+        where = " AND ".join([scope_where, *_filter_clauses(active)]) if active else scope_where
         n = limit * CANDIDATES_PER_METHOD
         query_vec = self._embedder.embed([text])[0]
 

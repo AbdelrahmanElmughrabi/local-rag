@@ -143,4 +143,58 @@ describe("api", () => {
       status: 503,
     });
   });
+
+  it("saves and clears conversation filters with PATCH JSON", async () => {
+    const seen: RequestInit[] = [];
+    const urls: string[] = [];
+    const fetchFn = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      urls.push(String(url));
+      seen.push(init ?? {});
+      return new Response(JSON.stringify({ id: "c1", filters: null }));
+    }) as typeof fetch;
+    const api = createApi(fetchFn);
+
+    const filters = { tags: ["garden"], folders: ["Plants"], date_from: "2026-01-01", date_to: null };
+    await api.setFilters("c1", filters);
+    await api.setFilters("c1", null);
+
+    expect(urls).toEqual(["/api/conversations/c1", "/api/conversations/c1"]);
+    expect(seen[0].method).toBe("PATCH");
+    expect(seen[0].body).toBe(JSON.stringify({ filters }));
+    expect(seen[1].body).toBe(JSON.stringify({ filters: null }));
+  });
+
+  it("fetches filter options with repeated vault_id params or none when scope is null", async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (url: RequestInfo | URL) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ ready: true, tags: [], folders: [] }));
+    }) as typeof fetch;
+    const api = createApi(fetchFn);
+
+    await api.filterOptions(null);
+    await api.filterOptions(["v1", "v2"]);
+
+    expect(urls).toEqual(["/api/filters", "/api/filters?vault_id=v1&vault_id=v2"]);
+  });
+
+  it("passes repeated tag, folder and date params on filtered search", async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (url: RequestInfo | URL) => {
+      urls.push(String(url));
+      return new Response("[]");
+    }) as typeof fetch;
+    const api = createApi(fetchFn);
+
+    await api.search("sun", "v1", 5, {
+      tags: ["garden", "herbs"],
+      folders: ["Plants", "Journal"],
+      date_from: "2026-01-01",
+      date_to: "2026-06-30",
+    });
+
+    expect(urls[0]).toBe(
+      "/api/search?q=sun&limit=5&vault_id=v1&tag=garden&tag=herbs&folder=Plants&folder=Journal&date_from=2026-01-01&date_to=2026-06-30",
+    );
+  });
 });

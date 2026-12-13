@@ -390,3 +390,135 @@ def test_search_validation_and_guards(synced):
 def test_search_empty_when_no_vaults(client):
     r = client.get("/api/search", params={"q": "sun"})
     assert r.status_code == 200 and r.json() == []
+
+
+# --- filters -----------------------------------------------------------------------
+
+
+def test_conversation_filters_crud_and_validation(client):
+    f = {"tags": ["garden"], "folders": ["Plants"], "date_from": "2026-01-01", "date_to": None}
+    c = client.post("/api/conversations", json={"title": "Garden", "filters": f})
+    assert c.status_code == 201
+    cid = c.json()["id"]
+    assert c.json()["filters"] == f
+
+    # PATCH title only leaves filters alone.
+    r = client.patch(f"/api/conversations/{cid}", json={"title": "Renamed"})
+    assert r.status_code == 200
+    assert r.json()["title"] == "Renamed"
+    assert r.json()["filters"] == f
+
+    # Bad filter in a PATCH changes nothing else.
+    bad = client.patch(
+        f"/api/conversations/{cid}",
+        json={"title": "Should not stick", "filters": {"date_from": "not-a-date"}},
+    )
+    assert bad.status_code == 400 and bad.json()["error"] == "invalid_filters"
+    assert client.get(f"/api/conversations/{cid}").json()["title"] == "Renamed"
+    assert client.get(f"/api/conversations/{cid}").json()["filters"] == f
+
+    # Reversed range -> 400.
+    rev = client.patch(
+        f"/api/conversations/{cid}",
+        json={"filters": {"date_from": "2026-06-01", "date_to": "2026-01-01"}},
+    )
+    assert rev.status_code == 400 and rev.json()["error"] == "invalid_filters"
+
+    # Extra key in filters -> 422.
+    extra = client.patch(f"/api/conversations/{cid}", json={"filters": {"bogus": 1}})
+    assert extra.status_code == 422
+
+    # PATCH null clears filters.
+    cleared = client.patch(f"/api/conversations/{cid}", json={"filters": None})
+    assert cleared.status_code == 200 and cleared.json()["filters"] is None
+
+
+def test_search_and_filter_options_endpoints(client):
+    root1 = client.tmp / "V1"
+    (root1 / ".obsidian").mkdir(parents=True)
+    (root1 / "Plants").mkdir()
+    (root1 / "Plants" / "Tomatoes.md").write_text(
+        "---\ntags: [garden]\ndate: 2026-05-01\n---\n# Tomatoes\nTomatoes need full sun.\n",
+        encoding="utf-8",
+    )
+    (root1 / "Archive").mkdir()
+    (root1 / "Archive" / "Old.md").write_text(
+        "---\ntags: [old]\ndate: 2020-01-01\n---\n# Old\nTomatoes in 2020.\n",
+        encoding="utf-8",
+    )
+    v1 = client.post("/api/vaults", json={"path": str(root1)}).json()
+    client.post(f"/api/vaults/{v1['id']}/sync")
+
+    root2 = client.tmp / "V2"
+    (root2 / ".obsidian").mkdir(parents=True)
+    (root2 / "Kitchen").mkdir()
+    (root2 / "Kitchen" / "Soup.md").write_text(
+        "---\ntags: [cooking]\ndate: 2026-06-01\n---\n# Soup\nTomatoes make great soup.\n",
+        encoding="utf-8",
+    )
+    v2 = client.post("/api/vaults", json={"path": str(root2)}).json()
+    client.post(f"/api/vaults/{v2['id']}/sync")
+
+    # Filtered search with repeated tag/folder and dates.
+    hits = client.get(
+        "/api/search",
+        params=[
+            ("q", "tomatoes"),
+            ("tag", "garden"),
+            ("tag", "cooking"),
+            ("folder", "Plants"),
+            ("date_from", "2026-01-01"),
+            ("date_to", "2026-12-31"),
+        ],
+    )
+    assert hits.status_code == 200
+    assert [h["path"] for h in hits.json()] == ["Plants/Tomatoes.md"]
+
+    # Bad date / reversed range on search -> 400.
+    bad = client.get("/api/search", params={"q": "tomatoes", "date_from": "2026-99-99"})
+    assert bad.status_code == 400 and bad.json()["error"] == "invalid_filters"
+    rev = client.get(
+        "/api/search",
+        params={"q": "tomatoes", "date_from": "2026-06-01", "date_to": "2026-01-01"},
+    )
+    assert rev.status_code == 400 and rev.json()["error"] == "invalid_filters"
+
+    # GET /api/filters across all vaults, one vault, repeated vaults, and unknown vault.
+    all_opts = client.get("/api/filters")
+    assert all_opts.status_code == 200
+    assert all_opts.json()["ready"] is True
+    assert {t["name"] for t in all_opts.json()["tags"]} == {"garden", "old", "cooking"}
+
+    v1_opts = client.get("/api/filters", params={"vault_id": v1["id"]})
+    assert v1_opts.status_code == 200
+    assert {t["name"] for t in v1_opts.json()["tags"]} == {"garden", "old"}
+
+    both = client.get("/api/filters", params=[("vault_id", v1["id"]), ("vault_id", v2["id"])])
+    assert both.status_code == 200
+    assert {t["name"] for t in both.json()["tags"]} == {"garden", "old", "cooking"}
+
+    assert client.get("/api/filters", params={"vault_id": "nope"}).status_code == 404
+
+
+def test_search_filters_not_ready_returns_409(tmp_path):
+    from localrag.filters import FiltersNotReady
+
+    app = create_app(Config(data_dir=tmp_path / "d"), chat=FakeChat(["x"]), embedder=FakeEmbedder())
+    c = TestClient(app, base_url=HOST)
+    v = c.post("/api/vaults", json={"path": str(make_vault(tmp_path / "V"))}).json()
+    c.post(f"/api/vaults/{v['id']}/sync")
+
+    # Simulate an older index where filter metadata hasn't been populated yet.
+    from localrag.index import Index
+
+    orig = Index.search
+
+    def not_ready(self, *a, **k):
+        raise FiltersNotReady("sync needed")
+
+    Index.search = not_ready
+    try:
+        r = c.get("/api/search", params={"q": "sun", "tag": "garden"})
+        assert r.status_code == 409 and r.json()["error"] == "filters_not_ready"
+    finally:
+        Index.search = orig

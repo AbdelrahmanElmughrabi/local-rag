@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Vault } from "../lib/types";
+import { ChevronDownIcon, StackIcon } from "./ComposerIcons";
 
 interface Props {
   vaults: Vault[];
@@ -10,14 +11,26 @@ interface Props {
 export function ScopePicker({ vaults, scope, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => {
+    const closeOnClick = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    const closeOnEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+        pillRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", closeOnClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
   }, [open]);
 
   const known = scope?.filter((id) => vaults.some((v) => v.id === id)) ?? null;
@@ -39,11 +52,22 @@ export function ScopePicker({ vaults, scope, onChange }: Props) {
 
   return (
     <div className="scope" ref={ref}>
-      <button className="pill" onClick={() => setOpen(!open)} aria-expanded={open} title="Which vaults this chat searches">
-        Vaults: {label} ▾
+      <button
+        ref={pillRef}
+        type="button"
+        className={known !== null ? "pill narrowed" : "pill"}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        title="Which vaults this chat searches"
+      >
+        <StackIcon />
+        <span>{label}</span>
+        <ChevronDownIcon />
       </button>
       {open && (
         <div className="scope-menu">
+          <div className="scope-menu-title">Search in</div>
           <label title="Includes vaults added later">
             <input type="checkbox" checked={known === null} onChange={() => onChange(known === null ? [] : null)} />
             All vaults
@@ -55,7 +79,7 @@ export function ScopePicker({ vaults, scope, onChange }: Props) {
               {v.name}
             </label>
           ))}
-          {vaults.length === 0 && <div className="muted">No vaults registered.</div>}
+          {vaults.length === 0 && <div className="muted scope-empty">No vaults registered.</div>}
         </div>
       )}
     </div>

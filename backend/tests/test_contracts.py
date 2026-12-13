@@ -92,6 +92,7 @@ def make_client(tmp_path: Path, replies: list[str]) -> TestClient:
         Config(data_dir=tmp_path / "data", not_found_threshold=0.1),
         chat=chat,
         embedder=FakeEmbedder(),
+        pick_folder=lambda: "/path/to/vault",
     )
     c = TestClient(app, base_url=HOST)
     c.chat = chat
@@ -137,6 +138,7 @@ def test_all_rest_contracts(tmp_path: Path) -> None:
     run("status")
     models = run("list_models")
     run("set_chat_model", body_override={"name": models["chat_model"]})
+    run("pick_folder")
     vault = run("add_vault", body_override={"path": str(vault_root)})
     vid = vault["id"]
     # Bodyless action POSTs must succeed without 415

@@ -58,6 +58,7 @@ describe("REST route contracts", () => {
     { name: "list_models", expectedPath: "/api/models", invoke: (api) => api.models() },
     { name: "set_chat_model", expectedPath: "/api/models/chat", invoke: (api) => api.setChatModel("fake-chat") },
     { name: "add_vault", expectedPath: "/api/vaults", invoke: (api) => api.addVault("/path/to/vault") },
+    { name: "pick_folder", expectedPath: "/api/vaults/pick-folder", invoke: (api) => api.pickFolder() },
     { name: "list_vaults", expectedPath: "/api/vaults", invoke: (api) => api.vaults() },
     {
       name: "update_vault",

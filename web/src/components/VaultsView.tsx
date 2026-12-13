@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { pollDelay, progressLabel, progressPercent } from "../lib/progress";
 import type { AutoSyncStatus, SyncReport, Vault } from "../lib/types";
 import { ErrorNote, errorText } from "./ErrorNote";
+import { FolderIcon } from "./Icons";
 
 interface Props {
   vaults: Vault[];
@@ -14,7 +15,9 @@ interface Props {
 
 export function VaultsView({ vaults, autoSync, onRefreshVaults, onChanged }: Props) {
   const [path, setPath] = useState("");
+  const [picking, setPicking] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const pathInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set()); // vault ids being synced, or "all" / "add"
   const [reports, setReports] = useState<Record<string, SyncReport>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -48,9 +51,40 @@ export function VaultsView({ vaults, autoSync, onRefreshVaults, onChanged }: Pro
     });
   }
 
+  async function browse() {
+    if (picking || busy.has("add")) return;
+    setPicking(true);
+    setAddError(null);
+    try {
+      const { path: chosen } = await api.pickFolder();
+      if (chosen) {
+        setPath(chosen);
+        pathInputRef.current?.focus();
+      }
+    } catch (e) {
+      setAddError(errorText(e));
+    } finally {
+      setPicking(false);
+    }
+  }
+
   async function add() {
-    const p = path.trim().replace(/^"(.*)"$/, "$1"); // Explorer's "Copy as path" adds quotes
-    if (!p) return;
+    if (picking || busy.has("add")) return;
+    let p = path.trim().replace(/^"(.*)"$/, "$1"); // Explorer's "Copy as path" adds quotes
+    if (!p) {
+      setPicking(true);
+      setAddError(null);
+      try {
+        const { path: chosen } = await api.pickFolder();
+        if (!chosen) return;
+        p = chosen;
+      } catch (e) {
+        setAddError(errorText(e));
+        return;
+      } finally {
+        setPicking(false);
+      }
+    }
     mark("add", true);
     setAddError(null);
     try {
@@ -161,17 +195,27 @@ export function VaultsView({ vaults, autoSync, onRefreshVaults, onChanged }: Pro
           <label htmlFor="vault-path">Add an Obsidian vault folder</label>
           <div className="row">
             <input
+              ref={pathInputRef}
               id="vault-path"
               value={path}
               onChange={(e) => setPath(e.target.value)}
-              placeholder="C:\Users\you\Documents\My Vault"
+              placeholder="Type a folder path or click Browse…"
               spellCheck={false}
             />
-            <button type="submit" className="primary" disabled={!path.trim() || busy.has("add")}>
+            <button
+              type="button"
+              className="browse-btn"
+              onClick={() => void browse()}
+              disabled={picking || busy.has("add")}
+            >
+              <FolderIcon />
+              {picking ? "Choosing…" : "Browse…"}
+            </button>
+            <button type="submit" className="primary" disabled={picking || busy.has("add")}>
               {busy.has("add") ? "Adding…" : "Add"}
             </button>
           </div>
-          <p className="muted small">Paste the folder that contains the .obsidian folder. It is synced right after adding.</p>
+          <p className="muted small">Browse for or paste the folder that contains the .obsidian folder. It is synced right after adding.</p>
           {addError && <ErrorNote message={addError} />}
         </form>
         {errors.all && <ErrorNote message={errors.all} />}

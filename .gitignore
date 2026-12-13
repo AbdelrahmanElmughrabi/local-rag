@@ -23,3 +23,7 @@ Thumbs.db
 
 # Claude Code local state
 .claude/
+
+# Local notes for coding tools
+CLAUDE.md
+CLAUDE.local.md

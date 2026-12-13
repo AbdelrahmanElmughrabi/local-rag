@@ -19,3 +19,16 @@ questions:
   - {id: 12, type: correction, before: ["How much did the Lisbon trip cost?"], question: "No, I meant how many days was it, and where did I stay?", expected: ["Lisbon Trip.md"], facts: [["five", "5"], "alfama"]}
   # find mode (/find): one YES/NO judgement per candidate Note; scored by precision and recall
   - {id: 13, type: list, mode: find, question: "List the projects where I used a Raspberry Pi.", expected: ["Projects/Weather Station.md", "Projects/Plant Watering.md", "Projects/Home Network.md"]}
+  # follow-ups that only make sense with the previous Answer ("there too"): the tempting wrong
+  # answer is "Yes", from another project that does use the thing asked about
+  - {id: 14, type: followup, before: ["What software runs on the garage door?"], question: "Did I use MicroPython there too?", expected: ["Projects/Garage Door.md"], facts: [["no,", "did not", "didn't"]]}
+  - {id: 15, type: followup, before: ["What does the weather station log its readings to?"], question: "Did I use a CSV file there too?", expected: ["Projects/Weather Station.md"], facts: [["no,", "did not", "didn't"], "sqlite"]}
+  - {id: 16, type: followup, before: ["Which board does the garage door use?"], question: "Did I use a Raspberry Pi there too?", expected: ["Projects/Garage Door.md"], facts: [["no,", "did not", "didn't"], "esp32"]}
+  - {id: 17, type: followup, before: ["What does the plant watering project run on?"], question: "Did I use a relay there too?", expected: ["Projects/Plant Watering.md"], facts: ["yes"]}
+  - {id: 18, type: followup, before: ["How is the weather station powered?"], question: "And what about the data, where does it go?", expected: ["Projects/Weather Station.md"], facts: ["sqlite"]}
+  # new topic after an Answer: the earlier turn must not leak into the Question
+  - {id: 19, type: topic-change, before: ["Which sensor does the weather station use?"], question: "How long do I roast the tomatoes for the soup?", expected: ["Recipes/Tomato Soup.md"], facts: ["35"]}
+  - {id: 20, type: topic-change, before: ["Which board does the garage door use?"], question: "What is my car's license plate number?", expected: []}
+  - {id: 21, type: topic-change, mode: find, before: ["Why was the weather station reading too warm?"], question: "projects that use a relay", expected: ["Projects/Plant Watering.md", "Projects/Garage Door.md"]}
+  # /find is sensitive to wording: the same list, asked in the past tense
+  - {id: 22, type: list, mode: find, question: "which projects used a relay?", expected: ["Projects/Plant Watering.md", "Projects/Garage Door.md"]}

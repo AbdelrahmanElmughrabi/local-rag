@@ -278,7 +278,7 @@ def _fake_reply(messages) -> str:
     and say not found when the sources share no word with the Question."""
     text = messages[-1].content
     if "standalone question" in messages[0].content.lower():
-        return text.rsplit("Follow-up:", 1)[-1].strip()
+        return text.rsplit("Follow-up:", 1)[-1].partition("\n")[0].strip()
     if "YES or NO" in text:  # find mode: one Note per call
         question, _, note = text.partition("\n\nNote:")
         words = set(re.findall(r"\w{4,}", question.lower())) - {"question"}
